@@ -1,0 +1,187 @@
+import SwiftUI
+
+struct TodayView: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        // Refresh once a minute so "Now" and "in 20 min" stay true.
+        TimelineView(.everyMinute) { timeline in
+            content(now: timeline.date)
+        }
+    }
+
+    private func content(now: Date) -> some View {
+        let events = store.events(on: now)
+        let tasks = store.tasks(on: now)
+        let overdue = store.overdueTasks
+        let nextEvent = events.first { !$0.isAllDay && $0.start > now }
+
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                ScreenHeader(title: "Today", subtitle: now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                DaySummary(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
+                QuickEntryField(
+                    placeholder: "Add a task or event — try “Lunch with Maya 12:30 for 1h”",
+                    defaultDay: now
+                )
+
+                if !overdue.isEmpty {
+                    PlannerSection(title: "Overdue", count: overdue.count, tint: .red) {
+                        ForEach(overdue) { TaskRow(task: $0) }
+                    }
+                }
+
+                PlannerSection(title: "Schedule", count: events.isEmpty ? nil : events.count) {
+                    if events.isEmpty {
+                        EmptyHint(text: "Nothing on the calendar today.", symbol: "calendar")
+                    } else {
+                        ForEach(events) { event in
+                            TimelineEventRow(event: event, now: now, isNext: event.id == nextEvent?.id)
+                        }
+                    }
+                }
+
+                PlannerSection(title: "Tasks", count: tasks.isEmpty ? nil : tasks.filter { !$0.isDone }.count) {
+                    if tasks.isEmpty {
+                        EmptyHint(text: "No tasks due today.", symbol: "checkmark.circle")
+                    } else {
+                        ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
+                    }
+                }
+
+                if !store.habits.isEmpty {
+                    PlannerSection(title: "Habits") {
+                        FlowLayout(spacing: 8) {
+                            ForEach(store.habits) { HabitChip(habit: $0) }
+                        }
+                        .padding(.top, 2)
+                    }
+                }
+            }
+            .padding(28)
+            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: .infinity)
+            // Rows slide into place when something is added, ticked off or rescheduled.
+            .animation(.smooth(duration: 0.3), value: tasks)
+            .animation(.smooth(duration: 0.3), value: overdue)
+            .animation(.smooth(duration: 0.3), value: events)
+        }
+    }
+}
+
+/// The card at the top of Today: a ring for how much of the day is done, and one line each for
+/// events, tasks and habits. Each line jumps to its screen.
+private struct DaySummary: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let now: Date
+    let events: [PlannerEvent]
+    let tasks: [PlannerTask]
+    let overdue: [PlannerTask]
+    let nextEvent: PlannerEvent?
+
+    var body: some View {
+        let openTasks = tasks.filter { !$0.isDone }
+        let doneTasks = tasks.count - openTasks.count
+        let habitsDone = store.habits.filter { $0.isDone(on: now) }.count
+        let total = tasks.count + overdue.count + store.habits.count
+        let done = doneTasks + habitsDone
+
+        HStack(spacing: 22) {
+            ZStack {
+                ProgressRing(fraction: total == 0 ? 0 : Double(done) / Double(total), size: 84, lineWidth: 9)
+                    .animation(.snappy(duration: 0.4), value: done)
+                VStack(spacing: -2) {
+                    Text("\(done)")
+                        .font(.system(.title, design: .rounded, weight: .bold))
+                        .contentTransition(.numericText())
+                        .animation(.snappy, value: done)
+                    Text("of \(total)").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .help("\(done) of \(total) tasks and habits done today")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(done) of \(total) tasks and habits done today")
+
+            VStack(alignment: .leading, spacing: 4) {
+                SummaryLine(symbol: "calendar", color: .blue, title: eventsTitle, detail: eventsDetail) {
+                    app.calendarDate = now
+                    app.calendarMode = .day
+                    app.selection = .calendar
+                }
+                SummaryLine(symbol: "checkmark.circle", color: .accentColor, title: tasksTitle(open: openTasks.count), detail: tasksDetail(open: openTasks)) {
+                    app.selection = .tasks
+                }
+                if !store.habits.isEmpty {
+                    SummaryLine(symbol: "flame", color: .orange, title: "\(habitsDone) of \(store.habits.count) habits", detail: habitsDetail) {
+                        app.selection = .habits
+                    }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(18)
+        .cardBackground(cornerRadius: 16)
+    }
+
+    private var eventsTitle: String {
+        events.isEmpty ? "No events" : events.count == 1 ? "1 event" : "\(events.count) events"
+    }
+
+    private var eventsDetail: String {
+        if let current = events.first(where: { !$0.isAllDay && $0.start <= now && now < $0.end }) {
+            return "Now: \(current.title), until \(DayText.time(current.end))"
+        }
+        if let nextEvent { return "Next: \(nextEvent.title) at \(DayText.time(nextEvent.start))" }
+        return events.isEmpty ? "A clear calendar" : "Nothing more today"
+    }
+
+    private func tasksTitle(open: Int) -> String {
+        open == 0 ? "No tasks left" : open == 1 ? "1 task left" : "\(open) tasks left"
+    }
+
+    private func tasksDetail(open: [PlannerTask]) -> String {
+        var parts: [String] = []
+        let important = (open + overdue).filter { $0.priority == .high }
+        if let first = important.first {
+            parts.append(important.count == 1 ? "Important: \(first.title)" : "\(important.count) important")
+        }
+        if !overdue.isEmpty { parts.append("\(overdue.count) overdue") }
+        if parts.isEmpty { return open.isEmpty ? "All caught up" : "Nothing urgent" }
+        return parts.joined(separator: " · ")
+    }
+
+    private var habitsDetail: String {
+        let best = store.habits.map { ($0, $0.streak(asOf: now)) }.max { $0.1 < $1.1 }
+        guard let best, best.1 > 1 else { return "Start a streak today" }
+        return "\(best.0.name) · \(best.1) days in a row"
+    }
+}
+
+private struct SummaryLine: View {
+    var symbol: String
+    var color: Color
+    var title: String
+    var detail: String
+    var action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(color)
+                    .frame(width: 22)
+                Text(title).fontWeight(.semibold)
+                Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .padding(.horizontal, 8)
+            .rowHighlight()
+        }
+        .buttonStyle(.plain)
+    }
+}

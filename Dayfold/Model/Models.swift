@@ -1,0 +1,153 @@
+import SwiftUI
+
+enum Priority: Int, Codable, CaseIterable, Identifiable, Comparable {
+    case none = 0, low, medium, high
+
+    var id: Int { rawValue }
+
+    static func < (lhs: Priority, rhs: Priority) -> Bool { lhs.rawValue < rhs.rawValue }
+
+    var label: String {
+        switch self {
+        case .none: "None"
+        case .low: "Low"
+        case .medium: "Medium"
+        case .high: "High"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .none: .secondary
+        case .low: .blue
+        case .medium: .orange
+        case .high: .red
+        }
+    }
+}
+
+struct Subtask: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    var isDone = false
+}
+
+struct PlannerTask: Identifiable, Codable, Hashable {
+    var id: String = UUID().uuidString
+    var title: String
+    var notes = ""
+    /// Start of day when `hasTime` is false, otherwise the exact moment.
+    var due: Date?
+    var hasTime = false
+    var isDone = false
+    var completedAt: Date?
+    var priority: Priority = .none
+    var folderID: String
+    var tags: [String] = []
+    var subtasks: [Subtask] = []
+
+    /// Fraction of subtasks ticked off, or nil when there are none.
+    var subtaskProgress: Double? {
+        guard !subtasks.isEmpty else { return nil }
+        return Double(subtasks.filter(\.isDone).count) / Double(subtasks.count)
+    }
+}
+
+/// A task list. In Apple mode this is a Reminders list.
+struct Folder: Identifiable, Codable, Hashable {
+    var id: String = UUID().uuidString
+    var name: String
+    var colorHex: String
+
+    var color: Color { Color(hex: colorHex) }
+}
+
+struct PlannerCalendar: Identifiable, Codable, Hashable {
+    var id: String = UUID().uuidString
+    var name: String
+    var colorHex: String
+    var isWritable = true
+
+    var color: Color { Color(hex: colorHex) }
+}
+
+struct PlannerEvent: Identifiable, Codable, Hashable {
+    var id: String = UUID().uuidString
+    var title: String
+    var start: Date
+    var end: Date
+    var isAllDay = false
+    var calendarID: String
+    var location = ""
+    var notes = ""
+    /// EventKit identifier and the occurrence it was read from (Apple mode only).
+    var sourceID: String?
+    var occurrenceStart: Date?
+}
+
+struct Note: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    /// The note's text as Markdown. For a rich note this is a rendering of `rich`, and assigning it
+    /// rebuilds `rich` from the new text, so code that only knows Markdown cannot leave the two out of step.
+    var body = "" {
+        didSet { if rich != nil, body != oldValue { rich = RichDocument(markdown: body) } }
+    }
+    var icon = "📝"
+    var tags: [String] = []
+    var isFavorite = false
+    var createdAt = Date()
+    var updatedAt = Date()
+    /// Formatted content. nil for a Markdown note, whose text is `body`; for a rich note `body` holds a
+    /// Markdown rendering of this. Change it with `setRich`, never directly. Optional so files saved
+    /// before rich text existed still load.
+    var rich: RichDocument?
+    /// Voice recordings attached to the note. Optional so older files still load.
+    var recordings: [NoteRecording]?
+}
+
+struct Habit: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var symbol = "checkmark.seal"
+    var colorHex = "#0E9C8F"
+    /// Day keys (yyyy-MM-dd) on which the habit was done.
+    var completions: Set<String> = []
+
+    var color: Color { Color(hex: colorHex) }
+
+    func isDone(on day: Date) -> Bool { completions.contains(day.dayKey) }
+
+    /// Consecutive days done, counting back from today (or yesterday if today is still open).
+    func streak(asOf now: Date = Date()) -> Int {
+        var day = now.startOfDay
+        if !completions.contains(day.dayKey) { day = day.addingDays(-1) }
+        var count = 0
+        while completions.contains(day.dayKey) {
+            count += 1
+            day = day.addingDays(-1)
+        }
+        return count
+    }
+}
+
+enum Palette {
+    static let hexes = ["#E5484D", "#F76B15", "#E2A610", "#30A46C", "#0E9C8F", "#0091FF", "#6E56CF", "#D6409F", "#8D8D8D"]
+    static let habitSymbols = ["checkmark.seal", "book", "figure.walk", "drop", "bed.double", "dumbbell", "leaf", "pencil.and.scribble", "music.note", "fork.knife"]
+    static let noteIcons = ["📝", "💡", "📌", "📚", "🏠", "💼", "✈️", "🍳", "🎯", "🧠", "🌱", "🎵"]
+}
+
+extension Color {
+    init(hex: String) {
+        var text = hex.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("#") { text.removeFirst() }
+        var value: UInt64 = 0
+        Scanner(string: text).scanHexInt64(&value)
+        self.init(
+            .sRGB,
+            red: Double((value >> 16) & 0xFF) / 255,
+            green: Double((value >> 8) & 0xFF) / 255,
+            blue: Double(value & 0xFF) / 255
+        )
+    }
+}

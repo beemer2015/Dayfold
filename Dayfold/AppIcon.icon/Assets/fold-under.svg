@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="g" x1="215" y1="494" x2="443" y2="722" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#B9F2E8"/>
+      <stop offset="1" stop-color="#6FD6C6"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(512 512) scale(0.9) translate(-512 -512)">
+    <polygon points="268,441 162,547 337,722 549,722" fill="url(#g)" stroke="url(#g)" stroke-width="46" stroke-linejoin="round"/>
+  </g>
+</svg>

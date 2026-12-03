@@ -1,0 +1,209 @@
+import AppKit
+import EventKit
+
+/// Reads and writes Apple Calendar events and Apple Reminders through EventKit.
+@MainActor
+final class EventKitSource {
+    let store = EKEventStore()
+
+    var hasAccess: Bool {
+        EKEventStore.authorizationStatus(for: .event) == .fullAccess
+            && EKEventStore.authorizationStatus(for: .reminder) == .fullAccess
+    }
+
+    /// Asks for full access to both Calendar and Reminders. Returns true only if both were granted.
+    func requestAccess() async -> Bool {
+        let events = (try? await store.requestFullAccessToEvents()) ?? false
+        let reminders = (try? await store.requestFullAccessToReminders()) ?? false
+        return events && reminders
+    }
+
+    var defaultCalendarID: String? { store.defaultCalendarForNewEvents?.calendarIdentifier }
+    var defaultFolderID: String? { store.defaultCalendarForNewReminders()?.calendarIdentifier }
+
+    func calendars() -> [PlannerCalendar] {
+        store.calendars(for: .event)
+            .map { PlannerCalendar(id: $0.calendarIdentifier, name: $0.title, colorHex: Self.hex($0.cgColor), isWritable: $0.allowsContentModifications) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func folders() -> [Folder] {
+        store.calendars(for: .reminder)
+            .map { Folder(id: $0.calendarIdentifier, name: $0.title, colorHex: Self.hex($0.cgColor)) }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    // MARK: Events
+
+    func events(in interval: DateInterval) -> [PlannerEvent] {
+        let predicate = store.predicateForEvents(withStart: interval.start, end: interval.end, calendars: nil)
+        return store.events(matching: predicate).map(Self.mapEvent)
+    }
+
+    func save(_ event: PlannerEvent) throws -> PlannerEvent {
+        let item = ekEvent(for: event) ?? EKEvent(eventStore: store)
+        item.title = event.title
+        item.isAllDay = event.isAllDay
+        item.startDate = event.start
+        item.endDate = event.end
+        item.location = event.location.isEmpty ? nil : event.location
+        item.notes = event.notes.isEmpty ? nil : event.notes
+        if item.calendar?.calendarIdentifier != event.calendarID {
+            item.calendar = store.calendar(withIdentifier: event.calendarID) ?? store.defaultCalendarForNewEvents
+        }
+        try store.save(item, span: .thisEvent, commit: true)
+        return Self.mapEvent(item)
+    }
+
+    func delete(_ event: PlannerEvent) throws {
+        guard let item = ekEvent(for: event) else { return }
+        try store.remove(item, span: .thisEvent, commit: true)
+    }
+
+    /// Finds the exact occurrence an event was read from, so repeating events edit the right day.
+    private func ekEvent(for event: PlannerEvent) -> EKEvent? {
+        guard let sourceID = event.sourceID else { return nil }
+        if let occurrence = event.occurrenceStart {
+            let predicate = store.predicateForEvents(
+                withStart: occurrence.addingTimeInterval(-1), end: occurrence.addingTimeInterval(86_400), calendars: nil
+            )
+            let match = store.events(matching: predicate).first {
+                $0.eventIdentifier == sourceID && abs($0.startDate.timeIntervalSince(occurrence)) < 1
+            }
+            if let match { return match }
+        }
+        return store.event(withIdentifier: sourceID)
+    }
+
+    nonisolated static func mapEvent(_ item: EKEvent) -> PlannerEvent {
+        let sourceID: String = item.eventIdentifier ?? UUID().uuidString
+        let start: Date = item.startDate ?? Date()
+        let end: Date = item.endDate ?? start
+        return PlannerEvent(
+            id: "\(sourceID)|\(Int(start.timeIntervalSinceReferenceDate))",
+            title: item.title ?? "Untitled",
+            start: start,
+            end: end,
+            isAllDay: item.isAllDay,
+            calendarID: item.calendar?.calendarIdentifier ?? "",
+            location: item.location ?? "",
+            notes: item.notes ?? "",
+            sourceID: sourceID,
+            occurrenceStart: start
+        )
+    }
+
+    // MARK: Reminders
+
+    /// Every open reminder, plus those completed in the last 30 days.
+    func tasks() async -> [PlannerTask] {
+        let open = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
+        let done = store.predicateForCompletedReminders(
+            withCompletionDateStarting: Date().addingTimeInterval(-30 * 86_400), ending: nil, calendars: nil
+        )
+        let openTasks = await fetch(open)
+        let doneTasks = await fetch(done)
+        return openTasks + doneTasks
+    }
+
+    private func fetch(_ predicate: NSPredicate) async -> [PlannerTask] {
+        await withCheckedContinuation { continuation in
+            _ = store.fetchReminders(matching: predicate) { reminders in
+                continuation.resume(returning: (reminders ?? []).map(Self.mapReminder))
+            }
+        }
+    }
+
+    func save(_ task: PlannerTask) throws -> PlannerTask {
+        let item = (store.calendarItem(withIdentifier: task.id) as? EKReminder) ?? EKReminder(eventStore: store)
+        item.title = task.title
+        item.notes = task.notes.isEmpty ? nil : task.notes
+        if let due = task.due {
+            let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
+            item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
+        } else {
+            item.dueDateComponents = nil
+        }
+        if Self.priority(item.priority) != task.priority { item.priority = Self.ekPriority(task.priority) }
+        if item.isCompleted != task.isDone { item.isCompleted = task.isDone }
+        if item.calendar?.calendarIdentifier != task.folderID {
+            item.calendar = store.calendar(withIdentifier: task.folderID) ?? store.defaultCalendarForNewReminders()
+        }
+        try store.save(item, commit: true)
+        var saved = Self.mapReminder(item)
+        saved.tags = task.tags
+        saved.subtasks = task.subtasks
+        return saved
+    }
+
+    func delete(_ task: PlannerTask) throws {
+        guard let item = store.calendarItem(withIdentifier: task.id) as? EKReminder else { return }
+        try store.remove(item, commit: true)
+    }
+
+    func createFolder(name: String, colorHex: String) throws -> Folder {
+        let list = EKCalendar(for: .reminder, eventStore: store)
+        list.title = name
+        list.cgColor = Self.cgColor(hex: colorHex)
+        list.source = store.defaultCalendarForNewReminders()?.source ?? store.sources.first { $0.sourceType == .local }
+        try store.saveCalendar(list, commit: true)
+        return Folder(id: list.calendarIdentifier, name: name, colorHex: colorHex)
+    }
+
+    nonisolated static func mapReminder(_ item: EKReminder) -> PlannerTask {
+        var due: Date?
+        var hasTime = false
+        if let parts = item.dueDateComponents {
+            due = Calendar.current.date(from: parts)
+            hasTime = parts.hour != nil
+        }
+        return PlannerTask(
+            id: item.calendarItemIdentifier,
+            title: item.title ?? "Untitled",
+            notes: item.notes ?? "",
+            due: due,
+            hasTime: hasTime,
+            isDone: item.isCompleted,
+            completedAt: item.completionDate,
+            priority: priority(item.priority),
+            folderID: item.calendar?.calendarIdentifier ?? ""
+        )
+    }
+
+    // MARK: Conversions
+
+    /// EventKit uses 1–4 for high, 5 for medium, 6–9 for low and 0 for none.
+    nonisolated static func priority(_ value: Int) -> Priority {
+        switch value {
+        case 1...4: .high
+        case 5: .medium
+        case 6...9: .low
+        default: .none
+        }
+    }
+
+    nonisolated static func ekPriority(_ priority: Priority) -> Int {
+        switch priority {
+        case .none: 0
+        case .low: 9
+        case .medium: 5
+        case .high: 1
+        }
+    }
+
+    nonisolated static func hex(_ color: CGColor?) -> String {
+        guard let color, let rgb = NSColor(cgColor: color)?.usingColorSpace(.sRGB) else { return "#8D8D8D" }
+        return String(format: "#%02X%02X%02X", Int(round(rgb.redComponent * 255)), Int(round(rgb.greenComponent * 255)), Int(round(rgb.blueComponent * 255)))
+    }
+
+    nonisolated static func cgColor(hex: String) -> CGColor {
+        var text = hex
+        if text.hasPrefix("#") { text.removeFirst() }
+        var value: UInt64 = 0
+        Scanner(string: text).scanHexInt64(&value)
+        return CGColor(
+            srgbRed: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255,
+            blue: CGFloat(value & 0xFF) / 255, alpha: 1
+        )
+    }
+}

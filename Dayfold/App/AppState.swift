@@ -1,0 +1,80 @@
+import Observation
+import SwiftUI
+
+enum SidebarItem: Hashable {
+    case today, upcoming, calendar, tasks, habits, notes
+    case folder(String)
+    /// Tasks carrying a tag.
+    case label(String)
+}
+
+enum CalendarMode: String, CaseIterable, Identifiable {
+    case day = "Day"
+    case threeDay = "3 Days"
+    case week = "Week"
+    case month = "Month"
+
+    var id: String { rawValue }
+}
+
+/// Navigation and transient UI state shared across the window.
+@MainActor
+@Observable
+final class AppState {
+    var selection: SidebarItem? = .today
+    /// The task inspector and the assistant share the trailing column: opening one closes the other.
+    var selectedTaskID: String? {
+        didSet { if selectedTaskID != nil { showAssistant = false } }
+    }
+    var showAssistant = false {
+        didSet { if showAssistant { selectedTaskID = nil } }
+    }
+    @ObservationIgnored let assistant = AssistantController()
+    var selectedNoteID: UUID?
+    var editingEvent: PlannerEvent?
+
+    var showQuickAdd = false
+    var quickAddKind: ParsedEntry.Kind?
+
+    var calendarDate = Date()
+    var calendarMode: CalendarMode = AppState.saved("calendarMode").flatMap(CalendarMode.init(rawValue:)) ?? .week {
+        didSet { AppState.save(calendarMode.rawValue, "calendarMode") }
+    }
+    var upcomingAsBoard: Bool = AppState.saved("upcomingLayout") != "list" {
+        didSet { AppState.save(upcomingAsBoard ? "board" : "list", "upcomingLayout") }
+    }
+
+    /// View preferences are remembered between launches, except in `--demo` runs.
+    private static let remembersPreferences = !CommandLine.arguments.contains("--demo")
+
+    private static func saved(_ key: String) -> String? {
+        remembersPreferences ? UserDefaults.standard.string(forKey: key) : nil
+    }
+
+    private static func save(_ value: String, _ key: String) {
+        if remembersPreferences { UserDefaults.standard.set(value, forKey: key) }
+    }
+
+    func openQuickAdd(kind: ParsedEntry.Kind? = nil) {
+        quickAddKind = kind
+        showQuickAdd = true
+    }
+
+    /// Jumps to wherever a newly created or searched-for item lives.
+    func reveal(_ created: PlannerStore.Created, in store: PlannerStore) {
+        switch created {
+        case .task(let id):
+            switch selection {
+            case .today, .upcoming, .tasks, .folder, .label: break
+            default: selection = .tasks
+            }
+            selectedTaskID = id
+        case .event(let id):
+            if let event = store.event(id) { calendarDate = event.start }
+            if selection != .today, selection != .upcoming { selection = .calendar }
+        case .note(let id):
+            selectedNoteID = id
+            selection = .notes
+        }
+    }
+}

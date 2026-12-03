@@ -1,0 +1,141 @@
+import SwiftUI
+
+struct HabitsView: View {
+    @Environment(PlannerStore.self) private var store
+    @State private var name = ""
+    @State private var symbol = Palette.habitSymbols[0]
+    @State private var colorHex = Palette.hexes[4]
+
+    private var week: [Date] {
+        let today = Date().startOfDay
+        return (0..<7).map { today.addingDays($0 - 6) }
+    }
+
+    var body: some View {
+        let doneToday = store.habits.filter { $0.isDone(on: Date()) }.count
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                ScreenHeader(
+                    title: "Habits",
+                    subtitle: store.habits.isEmpty ? "Small things, done daily" : "\(doneToday) of \(store.habits.count) done today"
+                )
+
+                if store.habits.isEmpty {
+                    EmptyHint(text: "No habits yet. Add your first one below.")
+                } else {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 0) {
+                            Spacer()
+                            ForEach(week, id: \.self) { day in
+                                Text(day.formatted(.dateTime.weekday(.narrow)))
+                                    .font(.caption.weight(day.isToday ? .bold : .regular))
+                                    .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                                    .frame(width: 34)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 6)
+
+                        ForEach(store.habits) { habit in
+                            HabitRow(habit: habit, week: week)
+                            if habit.id != store.habits.last?.id { Divider().padding(.leading, 14) }
+                        }
+                    }
+                    .padding(.vertical, 10)
+                    .cardBackground()
+                }
+
+                addForm
+            }
+            .padding(28)
+            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private var addForm: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("New habit").font(.headline)
+            HStack(spacing: 10) {
+                Menu {
+                    ForEach(Palette.habitSymbols, id: \.self) { option in
+                        Button {
+                            symbol = option
+                        } label: {
+                            Label(option.replacingOccurrences(of: ".", with: " "), systemImage: option)
+                        }
+                    }
+                } label: {
+                    Image(systemName: symbol).foregroundStyle(Color(hex: colorHex)).frame(width: 20)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Choose an icon")
+
+                TextField("Name, for example “Read 20 minutes”", text: $name)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Add", action: add)
+                    .buttonStyle(.borderedProminent)
+                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            ColorSwatches(selection: $colorHex)
+        }
+        .padding(16)
+        .cardBackground()
+    }
+
+    private func add() {
+        store.addHabit(name: name, symbol: symbol, colorHex: colorHex)
+        name = ""
+    }
+}
+
+private struct HabitRow: View {
+    @Environment(PlannerStore.self) private var store
+    let habit: Habit
+    let week: [Date]
+
+    var body: some View {
+        let streak = habit.streak()
+        HStack(spacing: 0) {
+            Image(systemName: habit.symbol)
+                .font(.title3)
+                .foregroundStyle(habit.color)
+                .frame(width: 30, alignment: .leading)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(habit.name)
+                Label(streak == 1 ? "1 day streak" : "\(streak) day streak", systemImage: "flame.fill")
+                    .font(.caption)
+                    .foregroundStyle(streak > 0 ? Color.orange : Color.secondary)
+            }
+            Spacer(minLength: 12)
+            ForEach(week, id: \.self) { day in
+                let done = habit.isDone(on: day)
+                Button {
+                    withAnimation(.snappy(duration: 0.25)) { store.toggleHabit(habit.id, on: day) }
+                } label: {
+                    ZStack {
+                        Circle().fill(done ? habit.color : habit.color.opacity(0.12))
+                        if done {
+                            Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 24, height: 24)
+                    .overlay {
+                        if day.isToday { Circle().strokeBorder(habit.color, lineWidth: 1.5).padding(-3) }
+                    }
+                    .frame(width: 34, height: 34)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("\(DayText.relative(day)): \(done ? "done" : "not done")")
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .contextMenu {
+            Button("Delete Habit", role: .destructive) { store.deleteHabit(habit.id) }
+        }
+    }
+}

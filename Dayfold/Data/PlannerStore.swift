@@ -1,0 +1,608 @@
+import AppKit
+import EventKit
+import Foundation
+import Observation
+
+/// Where events and tasks live: in Dayfold's own file, or in Apple Calendar and Reminders.
+enum StorageMode: String, Codable {
+    case local, apple
+}
+
+/// Tags and subtasks for a reminder; EventKit has no public field for either.
+struct TaskMeta: Codable, Hashable {
+    var tags: [String] = []
+    var subtasks: [Subtask] = []
+}
+
+struct Collections: Codable {
+    var events: [PlannerEvent] = []
+    var tasks: [PlannerTask] = []
+    var folders: [Folder] = []
+    var calendars: [PlannerCalendar] = []
+
+    static let defaultFolders = [
+        Folder(id: "folder-inbox", name: "Inbox", colorHex: "#8D8D8D"),
+        Folder(id: "folder-personal", name: "Personal", colorHex: "#0E9C8F"),
+        Folder(id: "folder-work", name: "Work", colorHex: "#0091FF"),
+    ]
+    static let defaultCalendars = [
+        PlannerCalendar(id: "cal-personal", name: "Personal", colorHex: "#0E9C8F"),
+        PlannerCalendar(id: "cal-work", name: "Work", colorHex: "#0091FF"),
+    ]
+}
+
+/// Everything Dayfold writes to disk.
+struct SavedState: Codable {
+    var mode: StorageMode?
+    var local = Collections()
+    var notes: [Note] = []
+    var habits: [Habit] = []
+    var taskMeta: [String: TaskMeta] = [:]
+    /// Calendars switched off in the calendar legend. Optional so older files still load.
+    var hiddenCalendarIDs: Set<String>?
+}
+
+/// A brief message shown at the bottom of the window, optionally with Undo.
+struct Toast: Identifiable, Equatable {
+    let id = UUID()
+    var message: String
+    var symbol: String
+    var canUndo: Bool
+}
+
+@MainActor
+@Observable
+final class PlannerStore {
+    enum Created {
+        case task(String), event(String), note(UUID)
+    }
+
+    var events: [PlannerEvent] = []
+    var tasks: [PlannerTask] = []
+    var folders: [Folder] = []
+    var calendars: [PlannerCalendar] = []
+    var notes: [Note] = []
+    var habits: [Habit] = []
+    /// nil until the person has chosen where to keep their plans.
+    var mode: StorageMode?
+    var errorMessage: String?
+    var isConnecting = false
+    var hiddenCalendarIDs: Set<String> = []
+    var toast: Toast?
+
+    @ObservationIgnored private var stash = Collections()
+    @ObservationIgnored private var taskMeta: [String: TaskMeta] = [:]
+    @ObservationIgnored private let fileURL: URL?
+    @ObservationIgnored private var appleSource: EventKitSource?
+    @ObservationIgnored private var pendingState: SavedState?
+    @ObservationIgnored private var saveWork: Task<Void, Never>?
+    @ObservationIgnored private var reloadWork: Task<Void, Never>?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var loadedRange: DateInterval?
+    @ObservationIgnored private var isObservingApple = false
+    @ObservationIgnored private var undoAction: (() -> Void)?
+
+    static var defaultFileURL: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let folder = base.appendingPathComponent("Dayfold", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder.appendingPathComponent("planner.json")
+    }
+
+    /// - Parameters:
+    ///   - fileURL: Where to load and save. Pass nil to keep everything in memory.
+    ///   - seed: Starting content, used instead of whatever is on disk.
+    init(fileURL: URL?, seed: SavedState? = nil) {
+        self.fileURL = fileURL
+        var state = seed ?? SavedState()
+        var loadProblem: String?
+        if seed == nil, let fileURL, let data = try? Data(contentsOf: fileURL) {
+            do {
+                state = try JSONDecoder().decode(SavedState.self, from: data)
+            } catch {
+                // Never overwrite a file we couldn't read: keep a copy beside it first.
+                let backup = fileURL.deletingLastPathComponent()
+                    .appendingPathComponent("planner-unreadable-\(Int(Date().timeIntervalSince1970)).json")
+                try? data.write(to: backup)
+                loadProblem = "Dayfold couldn't read its saved plans, so it started fresh. The old file was kept as \(backup.lastPathComponent)."
+            }
+        }
+        if state.local.folders.isEmpty { state.local.folders = Collections.defaultFolders }
+        if state.local.calendars.isEmpty { state.local.calendars = Collections.defaultCalendars }
+
+        mode = state.mode
+        notes = state.notes
+        habits = state.habits
+        taskMeta = state.taskMeta
+        hiddenCalendarIDs = state.hiddenCalendarIDs ?? []
+        stash = state.local
+        showLocal()
+        errorMessage = loadProblem
+
+        if fileURL != nil {
+            let token = NotificationCenter.default.addObserver(
+                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.flush() }
+            }
+            observers.append(token)
+        }
+
+        if mode == .apple {
+            if apple.hasAccess {
+                startAppleSync()
+            } else {
+                errorMessage = "Dayfold can no longer read Apple Calendar and Reminders, so it's showing the plans stored on this Mac. You can reconnect in Settings."
+            }
+        }
+    }
+
+    private var apple: EventKitSource {
+        if let appleSource { return appleSource }
+        let source = EventKitSource()
+        appleSource = source
+        return source
+    }
+
+    private var isApple: Bool { mode == .apple && appleSource?.hasAccess == true }
+
+    // MARK: Storage mode
+
+    /// Asks for Calendar and Reminders access and, if granted, switches to showing Apple's data.
+    @discardableResult
+    func connectApple() async -> Bool {
+        isConnecting = true
+        defer { isConnecting = false }
+        let wasShowingLocal = !isApple
+        guard await apple.requestAccess() else {
+            errorMessage = "Dayfold wasn't given access. You can allow it in System Settings › Privacy & Security, under Calendars and Reminders."
+            return false
+        }
+        if wasShowingLocal { syncStash() }
+        mode = .apple
+        startAppleSync()
+        persist()
+        return true
+    }
+
+    func useLocal() {
+        reloadWork?.cancel()
+        mode = .local
+        showLocal()
+        persist()
+    }
+
+    /// Replaces the plans stored on this Mac with the sample set.
+    func loadSampleData() {
+        let sample = SampleData.make()
+        stash = sample.local
+        notes = sample.notes
+        habits = sample.habits
+        mode = .local
+        showLocal()
+        persist()
+    }
+
+    private func showLocal() {
+        events = stash.events
+        tasks = stash.tasks
+        folders = stash.folders
+        calendars = stash.calendars
+    }
+
+    private func syncStash() {
+        stash = Collections(events: events, tasks: tasks, folders: folders, calendars: calendars)
+    }
+
+    private func startAppleSync() {
+        if !isObservingApple {
+            isObservingApple = true
+            let token = NotificationCenter.default.addObserver(
+                forName: .EKEventStoreChanged, object: apple.store, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleAppleReload() }
+            }
+            observers.append(token)
+        }
+        scheduleAppleReload(delay: 0)
+    }
+
+    private func scheduleAppleReload(delay milliseconds: Int = 300) {
+        reloadWork?.cancel()
+        reloadWork = Task { [weak self] in
+            if milliseconds > 0 { try? await Task.sleep(for: .milliseconds(milliseconds)) }
+            guard !Task.isCancelled else { return }
+            await self?.loadApple()
+        }
+    }
+
+    private func loadApple() async {
+        guard isApple else { return }
+        let range = loadedRange ?? Self.window(around: Date())
+        loadedRange = range
+        calendars = apple.calendars()
+        folders = apple.folders()
+        events = apple.events(in: range)
+        var loaded = await apple.tasks()
+        guard isApple, !Task.isCancelled else { return }
+        for index in loaded.indices {
+            if let meta = taskMeta[loaded[index].id] {
+                loaded[index].tags = meta.tags
+                loaded[index].subtasks = meta.subtasks
+            }
+        }
+        tasks = loaded
+    }
+
+    /// Widens the loaded event window when the calendar moves near its edge.
+    func ensureEventsLoaded(around date: Date) {
+        guard isApple, let range = loadedRange else { return }
+        guard date < range.start.addingDays(45) || date > range.end.addingDays(-45) else { return }
+        let wanted = Self.window(around: date)
+        let merged = DateInterval(start: min(range.start, wanted.start), end: max(range.end, wanted.end))
+        loadedRange = merged
+        events = apple.events(in: merged)
+    }
+
+    private static func window(around date: Date) -> DateInterval {
+        DateInterval(start: date.startOfDay.addingDays(-90), end: date.startOfDay.addingDays(270))
+    }
+
+    // MARK: Lookups
+
+    func task(_ id: String?) -> PlannerTask? { tasks.first { $0.id == id } }
+    func event(_ id: String?) -> PlannerEvent? { events.first { $0.id == id } }
+    func folder(_ id: String?) -> Folder? { folders.first { $0.id == id } }
+    func calendar(_ id: String?) -> PlannerCalendar? { calendars.first { $0.id == id } }
+
+    var defaultFolderID: String {
+        if isApple, let id = apple.defaultFolderID, folder(id) != nil { return id }
+        return folders.first?.id ?? ""
+    }
+
+    var defaultCalendarID: String {
+        if isApple, let id = apple.defaultCalendarID, calendar(id)?.isWritable == true { return id }
+        return calendars.first(where: \.isWritable)?.id ?? calendars.first?.id ?? ""
+    }
+
+    /// Events that touch the given day: all-day ones first, then by start time.
+    func events(on day: Date) -> [PlannerEvent] {
+        let start = day.startOfDay
+        let end = start.addingDays(1)
+        return events
+            .filter { $0.start < end && $0.end > start && !hiddenCalendarIDs.contains($0.calendarID) }
+            .sorted { a, b in
+                if a.isAllDay != b.isAllDay { return a.isAllDay }
+                return a.start != b.start ? a.start < b.start : a.title < b.title
+            }
+    }
+
+    /// Tasks due on the given day, open ones first.
+    func tasks(on day: Date) -> [PlannerTask] {
+        TaskGrouping.sorted(tasks.filter { $0.due?.isSameDay(as: day) ?? false })
+    }
+
+    var overdueTasks: [PlannerTask] {
+        let today = Date().startOfDay
+        return TaskGrouping.sorted(tasks.filter { !$0.isDone && ($0.due ?? .distantFuture) < today })
+    }
+
+    func openTaskCount(folderID: String) -> Int {
+        tasks.filter { !$0.isDone && $0.folderID == folderID }.count
+    }
+
+    /// Tags on open tasks, most used first.
+    var taskTags: [String] {
+        var counts: [String: Int] = [:]
+        for task in tasks where !task.isDone {
+            for tag in task.tags { counts[tag, default: 0] += 1 }
+        }
+        return counts.keys.sorted { a, b in
+            counts[a] != counts[b] ? counts[a]! > counts[b]! : a.localizedCaseInsensitiveCompare(b) == .orderedAscending
+        }
+    }
+
+    func toggleCalendarVisibility(_ id: String) {
+        if hiddenCalendarIDs.contains(id) { hiddenCalendarIDs.remove(id) } else { hiddenCalendarIDs.insert(id) }
+        persist()
+    }
+
+    // MARK: Toasts and undo
+
+    func announce(_ message: String, symbol: String, undo: (() -> Void)? = nil) {
+        undoAction = undo
+        toast = Toast(message: message, symbol: symbol, canUndo: undo != nil)
+    }
+
+    func undoLast() {
+        let action = undoAction
+        undoAction = nil
+        toast = nil
+        action?()
+    }
+
+    func dismissToast(_ id: UUID) {
+        guard toast?.id == id else { return }
+        toast = nil
+        undoAction = nil
+    }
+
+    // MARK: Tasks
+
+    @discardableResult
+    func saveTask(_ task: PlannerTask) -> PlannerTask? {
+        var saved = task
+        if isApple {
+            do {
+                saved = try apple.save(task)
+                taskMeta[task.id] = nil
+                if !saved.tags.isEmpty || !saved.subtasks.isEmpty {
+                    taskMeta[saved.id] = TaskMeta(tags: saved.tags, subtasks: saved.subtasks)
+                }
+            } catch {
+                report(error)
+                return nil
+            }
+        }
+        if let index = tasks.firstIndex(where: { $0.id == task.id }) {
+            tasks[index] = saved
+        } else {
+            tasks.append(saved)
+        }
+        persist()
+        return saved
+    }
+
+    func toggleTask(_ id: String, announce shouldAnnounce: Bool = true) {
+        guard var task = task(id) else { return }
+        task.isDone.toggle()
+        task.completedAt = task.isDone ? Date() : nil
+        guard let saved = saveTask(task) else { return }
+        if saved.isDone, shouldAnnounce {
+            announce("Completed “\(saved.title)”", symbol: "checkmark.circle.fill") { [weak self] in
+                self?.toggleTask(saved.id, announce: false)
+            }
+        }
+    }
+
+    func deleteTask(_ id: String) {
+        guard let task = task(id) else { return }
+        if isApple {
+            do { try apple.delete(task) } catch { return report(error) }
+            taskMeta[id] = nil
+        }
+        tasks.removeAll { $0.id == id }
+        persist()
+        announce("Deleted “\(task.title)”", symbol: "trash") { [weak self] in
+            self?.saveTask(task)
+        }
+    }
+
+    // MARK: Events
+
+    /// A new, unsaved event starting at `start` (or the next half hour).
+    func draftEvent(start: Date? = nil, minutes: Int = 60) -> PlannerEvent {
+        let begin = start ?? Self.nextHalfHour()
+        return PlannerEvent(title: "", start: begin, end: begin.addingMinutes(minutes), calendarID: defaultCalendarID)
+    }
+
+    @discardableResult
+    func saveEvent(_ event: PlannerEvent) -> PlannerEvent? {
+        var saved = event
+        if saved.isAllDay {
+            saved.start = saved.start.startOfDay
+            saved.end = max(saved.end.startOfDay, saved.start).addingTimeInterval(86_399)
+        } else if saved.end <= saved.start {
+            saved.end = saved.start.addingMinutes(15)
+        }
+        if isApple {
+            do { saved = try apple.save(saved) } catch {
+                report(error)
+                return nil
+            }
+        }
+        if let index = events.firstIndex(where: { $0.id == event.id }) {
+            events[index] = saved
+        } else {
+            events.append(saved)
+        }
+        persist()
+        return saved
+    }
+
+    func deleteEvent(_ id: String) {
+        guard let event = event(id) else { return }
+        if isApple {
+            do { try apple.delete(event) } catch { return report(error) }
+        }
+        events.removeAll { $0.id == id }
+        persist()
+        announce("Deleted “\(event.title)”", symbol: "trash") { [weak self] in
+            var restored = event
+            restored.sourceID = nil
+            restored.occurrenceStart = nil
+            self?.saveEvent(restored)
+        }
+    }
+
+    /// Moves a dragged item ("task:<id>" or "event:<id>") to another day, keeping its time of day.
+    func move(payload: String, to day: Date) {
+        if payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) {
+            if let due = task.due, task.hasTime {
+                task.due = due.movedToDay(day)
+            } else {
+                task.due = day.startOfDay
+            }
+            saveTask(task)
+        } else if payload.hasPrefix("event:"), var event = event(String(payload.dropFirst(6))) {
+            let length = event.end.timeIntervalSince(event.start)
+            event.start = event.start.movedToDay(day)
+            event.end = event.start.addingTimeInterval(length)
+            saveEvent(event)
+        }
+    }
+
+    private static func nextHalfHour(after date: Date = Date()) -> Date {
+        let minutes = date.minutesIntoDay
+        return date.startOfDay.addingMinutes((minutes / 30 + 1) * 30)
+    }
+
+    // MARK: Quick add
+
+    /// Creates whatever a parsed line describes. A tag that names a folder or calendar files the item there.
+    @discardableResult
+    func add(_ entry: ParsedEntry, folderID: String? = nil) -> Created? {
+        let title = entry.title.trimmingCharacters(in: .whitespaces)
+        guard !title.isEmpty else { return nil }
+        func matches(_ name: String) -> Bool {
+            entry.tags.contains { $0.caseInsensitiveCompare(name) == .orderedSame }
+        }
+
+        switch entry.kind {
+        case .event:
+            let start = entry.start() ?? Self.nextHalfHour()
+            var event = draftEvent(start: start, minutes: entry.duration ?? 60)
+            event.title = title
+            if entry.minutes == nil {
+                event.isAllDay = true
+                event.start = start.startOfDay
+                event.end = event.start.addingTimeInterval(86_399)
+            }
+            if let match = calendars.first(where: { $0.isWritable && matches($0.name) }) { event.calendarID = match.id }
+            return saveEvent(event).map { Created.event($0.id) }
+
+        case .task:
+            let matched = folders.first { matches($0.name) }
+            var task = PlannerTask(title: title, folderID: folderID ?? matched?.id ?? defaultFolderID)
+            task.due = entry.start()
+            task.hasTime = entry.day != nil && entry.minutes != nil
+            task.priority = entry.priority
+            task.tags = entry.tags.filter { $0.caseInsensitiveCompare(matched?.name ?? "") != .orderedSame }
+            return saveTask(task).map { Created.task($0.id) }
+
+        case .note:
+            let note = Note(title: title, tags: entry.tags)
+            notes.insert(note, at: 0)
+            persist()
+            return .note(note.id)
+        }
+    }
+
+    // MARK: Folders
+
+    @discardableResult
+    func addFolder(name: String, colorHex: String) -> Folder? {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return nil }
+        var folder = Folder(name: trimmed, colorHex: colorHex)
+        if isApple {
+            do { folder = try apple.createFolder(name: trimmed, colorHex: colorHex) } catch {
+                report(error)
+                return nil
+            }
+        }
+        if !folders.contains(where: { $0.id == folder.id }) { folders.append(folder) }
+        persist()
+        return folder
+    }
+
+    // MARK: Notes
+
+    @discardableResult
+    func addNote(title: String = "Untitled note") -> Note {
+        let note = Note(title: title)
+        notes.insert(note, at: 0)
+        persist()
+        return note
+    }
+
+    func saveNote(_ note: Note) {
+        guard let index = notes.firstIndex(where: { $0.id == note.id }) else { return }
+        var updated = note
+        // Recordings belong to the store (PlannerStore+Recordings); an editor's draft may hold a stale copy.
+        updated.recordings = notes[index].recordings
+        updated.updatedAt = notes[index].updatedAt
+        guard notes[index] != updated else { return }
+        updated.updatedAt = Date()
+        notes[index] = updated
+        persist()
+    }
+
+    /// Changes a stored note in place and saves it. Use this for fields an editor's draft doesn't own.
+    func updateNote(_ id: UUID, touch: Bool = true, _ change: (inout Note) -> Void) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        var note = notes[index]
+        change(&note)
+        guard note != notes[index] else { return }
+        if touch { note.updatedAt = Date() }
+        notes[index] = note
+        persist()
+    }
+
+    func deleteNote(_ id: UUID) {
+        guard let index = notes.firstIndex(where: { $0.id == id }) else { return }
+        let note = notes.remove(at: index)
+        persist()
+        announce("Deleted “\(note.title)”", symbol: "trash") { [weak self] in
+            guard let self else { return }
+            self.notes.insert(note, at: min(index, self.notes.count))
+            self.persist()
+        }
+    }
+
+    // MARK: Habits
+
+    func addHabit(name: String, symbol: String, colorHex: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty else { return }
+        habits.append(Habit(name: trimmed, symbol: symbol, colorHex: colorHex))
+        persist()
+    }
+
+    func toggleHabit(_ id: UUID, on day: Date = Date()) {
+        guard let index = habits.firstIndex(where: { $0.id == id }) else { return }
+        let key = day.dayKey
+        if habits[index].completions.contains(key) {
+            habits[index].completions.remove(key)
+        } else {
+            habits[index].completions.insert(key)
+        }
+        persist()
+    }
+
+    func deleteHabit(_ id: UUID) {
+        habits.removeAll { $0.id == id }
+        persist()
+    }
+
+    // MARK: Persistence
+
+    private func report(_ error: Error) {
+        errorMessage = error.localizedDescription
+    }
+
+    private func persist() {
+        guard fileURL != nil else { return }
+        if !isApple { syncStash() }
+        pendingState = SavedState(
+            mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta, hiddenCalendarIDs: hiddenCalendarIDs
+        )
+        saveWork?.cancel()
+        saveWork = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.flush()
+        }
+    }
+
+    /// Writes any pending changes to disk now.
+    func flush() {
+        guard let fileURL, let state = pendingState else { return }
+        pendingState = nil
+        do {
+            try JSONEncoder().encode(state).write(to: fileURL, options: .atomic)
+        } catch {
+            errorMessage = "Couldn't save your plans: \(error.localizedDescription)"
+        }
+    }
+}

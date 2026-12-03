@@ -1,0 +1,331 @@
+import SwiftUI
+
+/// The round tick box used for tasks. Shows a pie of subtask progress while the task is open.
+struct CheckCircle: View {
+    var isDone: Bool
+    var progress: Double?
+    var color: Color = .accentColor
+    var size: CGFloat = 18
+    var action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if isDone {
+                    Circle().fill(color)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: size * 0.5, weight: .bold))
+                        .foregroundStyle(.white)
+                        .transition(.scale(scale: 0.3).combined(with: .opacity))
+                } else {
+                    if let progress, progress > 0 {
+                        Pie(fraction: progress).fill(color.opacity(0.35)).padding(2.5)
+                    }
+                    Circle().strokeBorder(color.opacity(0.8), lineWidth: 1.5)
+                }
+            }
+            .frame(width: size, height: size)
+            .scaleEffect(isHovering ? 1.12 : 1)
+            .contentShape(Circle())
+            .animation(.spring(duration: 0.28, bounce: 0.45), value: isDone)
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .accessibilityLabel(isDone ? "Mark as not done" : "Mark as done")
+    }
+}
+
+struct Pie: Shape {
+    var fraction: Double
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        path.move(to: center)
+        path.addArc(
+            center: center, radius: min(rect.width, rect.height) / 2,
+            startAngle: .degrees(-90), endAngle: .degrees(-90 + 360 * min(1, max(0, fraction))), clockwise: false
+        )
+        path.closeSubpath()
+        return path
+    }
+}
+
+struct ProgressRing: View {
+    var fraction: Double
+    var color: Color = .accentColor
+    var size: CGFloat = 22
+    var lineWidth: CGFloat = 3
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.18), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: min(1, max(0, fraction)))
+                .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+struct Chip: View {
+    var text: String
+    var systemImage: String?
+    var color: Color = .secondary
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let systemImage { Image(systemName: systemImage) }
+            Text(text).lineLimit(1)
+        }
+        .font(.caption)
+        .foregroundStyle(color)
+        .padding(.horizontal, 7)
+        .padding(.vertical, 2)
+        .background(color.opacity(0.13), in: Capsule())
+    }
+}
+
+/// Lays children out left to right, wrapping onto new rows.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews: subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let points = arrange(width: bounds.width, subviews: subviews).points
+        for (index, point) in points.enumerated() {
+            subviews[index].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        var points: [CGPoint] = []
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += rowHeight + spacing
+                rowHeight = 0
+            }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return (CGSize(width: widest, height: y + rowHeight), points)
+    }
+}
+
+struct ScreenHeader<Trailing: View>: View {
+    var title: String
+    var subtitle: String?
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.largeTitle.weight(.bold))
+                if let subtitle {
+                    Text(subtitle).font(.title3).foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            trailing
+        }
+    }
+}
+
+extension ScreenHeader where Trailing == EmptyView {
+    init(title: String, subtitle: String? = nil) {
+        self.init(title: title, subtitle: subtitle) { EmptyView() }
+    }
+}
+
+struct PlannerSection<Content: View>: View {
+    var title: String
+    var count: Int?
+    var tint: Color = .primary
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(title).font(.headline).foregroundStyle(tint)
+                if let count {
+                    Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) { content }
+        }
+    }
+}
+
+struct EmptyHint: View {
+    var text: String
+    var symbol: String?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol).foregroundStyle(.tertiary)
+            }
+            Text(text)
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+    }
+}
+
+/// Row background that lights up under the pointer and when selected.
+struct RowHighlight: ViewModifier {
+    var isSelected = false
+    var cornerRadius: CGFloat = 8
+    @State private var isHovering = false
+
+    func body(content: Content) -> some View {
+        content
+            .background(fill, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .contentShape(RoundedRectangle(cornerRadius: cornerRadius))
+            .onHover { isHovering = $0 }
+            .animation(.easeOut(duration: 0.12), value: isHovering)
+    }
+
+    private var fill: Color {
+        if isSelected { return Color.accentColor.opacity(0.16) }
+        return isHovering ? Color.primary.opacity(0.055) : .clear
+    }
+}
+
+extension View {
+    func rowHighlight(isSelected: Bool = false, cornerRadius: CGFloat = 8) -> some View {
+        modifier(RowHighlight(isSelected: isSelected, cornerRadius: cornerRadius))
+    }
+}
+
+/// The "Completed … · Undo" pill at the bottom of the window.
+struct ToastView: View {
+    @Environment(PlannerStore.self) private var store
+    let toast: Toast
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: toast.symbol).foregroundStyle(.tint)
+            Text(toast.message).lineLimit(1)
+            if toast.canUndo {
+                Divider().frame(height: 14)
+                Button("Undo") { store.undoLast() }
+                    .buttonStyle(.plain)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.tint)
+                    .keyboardShortcut("z", modifiers: .command)
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 10)
+        .glassEffect(.regular.interactive(), in: Capsule())
+        .shadow(color: .black.opacity(0.14), radius: 12, y: 5)
+        .frame(maxWidth: 460)
+        .task(id: toast.id) {
+            try? await Task.sleep(for: .seconds(5))
+            if !Task.isCancelled { store.dismissToast(toast.id) }
+        }
+    }
+}
+
+extension View {
+    /// The quiet card surface used for tiles and columns.
+    func cardBackground(cornerRadius: CGFloat = 14) -> some View {
+        background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6)))
+    }
+}
+
+/// Shows what the quick-add parser understood from a line of text.
+struct ParsePreview: View {
+    var entry: ParsedEntry
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            Chip(text: entry.kind.label, systemImage: entry.kind.symbol, color: .accentColor)
+            if let day = entry.day {
+                Chip(text: DayText.relative(day), systemImage: "calendar", color: .primary)
+            }
+            if let start = entry.start(), entry.minutes != nil {
+                Chip(text: DayText.time(start), systemImage: "clock", color: .primary)
+            }
+            if let duration = entry.duration, entry.kind == .event {
+                Chip(text: DayText.duration(minutes: duration), systemImage: "hourglass", color: .primary)
+            }
+            if entry.priority != .none, entry.kind == .task {
+                Chip(text: entry.priority.label, systemImage: "flag.fill", color: entry.priority.color)
+            }
+            ForEach(entry.tags, id: \.self) { tag in
+                Chip(text: tag, systemImage: "number", color: .secondary)
+            }
+        }
+    }
+}
+
+/// A one-line field that understands natural language and adds a task or event when you press Return.
+struct QuickEntryField: View {
+    @Environment(PlannerStore.self) private var store
+    var placeholder: String
+    var defaultDay: Date?
+    var forceKind: ParsedEntry.Kind?
+    var folderID: String?
+    /// Puts the cursor in the field as soon as it appears, so you can just start typing.
+    var startsFocused = false
+
+    @State private var text = ""
+    @FocusState private var isFocused: Bool
+
+    private var parsed: ParsedEntry {
+        var entry = QuickParser().parse(text)
+        if let forceKind { entry.kind = forceKind }
+        if entry.day == nil, let defaultDay { entry.day = defaultDay.startOfDay }
+        return entry
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .focused($isFocused)
+                    .onSubmit(submit)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(isFocused ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: 1)
+            )
+            if !text.trimmingCharacters(in: .whitespaces).isEmpty {
+                ParsePreview(entry: parsed).padding(.leading, 4)
+            }
+        }
+        .task {
+            // Wait a beat so this wins over the window's own choice of first control.
+            guard startsFocused else { return }
+            try? await Task.sleep(for: .milliseconds(200))
+            isFocused = true
+        }
+    }
+
+    private func submit() {
+        guard store.add(parsed, folderID: folderID) != nil else { return }
+        text = ""
+    }
+}

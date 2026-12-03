@@ -1,0 +1,279 @@
+import SwiftUI
+
+struct TaskRow: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let task: PlannerTask
+    var showDue = true
+    var showFolder = true
+    var compact = false
+
+    var body: some View {
+        let folder = store.folder(task.folderID)
+        HStack(alignment: .top, spacing: 10) {
+            CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: folder?.color ?? .accentColor) {
+                withAnimation(.snappy(duration: 0.3)) { store.toggleTask(task.id) }
+            }
+            .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.title)
+                    .strikethrough(task.isDone)
+                    .foregroundStyle(task.isDone ? .secondary : .primary)
+                    .lineLimit(compact ? 2 : 3)
+                    .fixedSize(horizontal: false, vertical: true)
+                chips(folder: folder)
+            }
+            Spacer(minLength: 4)
+            if showDue, !compact, let label = DayText.due(task) {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(isOverdue ? Color.red : Color.secondary)
+            }
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .opacity(task.isDone ? 0.7 : 1)
+        .rowHighlight(isSelected: app.selectedTaskID == task.id)
+        .onTapGesture { app.selectedTaskID = app.selectedTaskID == task.id ? nil : task.id }
+        .draggable("task:\(task.id)")
+        .contextMenu { menu }
+    }
+
+    private var isOverdue: Bool {
+        guard let due = task.due, !task.isDone else { return false }
+        return due < Date().startOfDay
+    }
+
+    @ViewBuilder
+    private func chips(folder: Folder?) -> some View {
+        let hasSubtasks = !task.subtasks.isEmpty
+        let timeOnly = compact && task.hasTime && task.due != nil
+        if task.priority != .none || hasSubtasks || !task.tags.isEmpty || (showFolder && folder != nil) || timeOnly {
+            FlowLayout(spacing: 5) {
+                if timeOnly, let due = task.due {
+                    Chip(text: DayText.time(due), systemImage: "clock")
+                }
+                if task.priority != .none {
+                    Chip(text: task.priority.label, systemImage: "flag.fill", color: task.priority.color)
+                }
+                if hasSubtasks {
+                    Chip(text: "\(task.subtasks.filter(\.isDone).count)/\(task.subtasks.count)", systemImage: "checklist")
+                }
+                if showFolder, let folder {
+                    Chip(text: folder.name, systemImage: "folder", color: folder.color)
+                }
+                ForEach(task.tags, id: \.self) { tag in
+                    Chip(text: tag, systemImage: "number")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var menu: some View {
+        Button(task.isDone ? "Mark as Not Done" : "Mark as Done") { store.toggleTask(task.id) }
+        Menu("Due") {
+            Button("Today") { setDue(Date().startOfDay) }
+            Button("Tomorrow") { setDue(Date().startOfDay.addingDays(1)) }
+            Button("Next Week") { setDue(Date().startOfDay.addingDays(7)) }
+            Button("No Date") { setDue(nil) }
+        }
+        Menu("Priority") {
+            ForEach(Priority.allCases) { priority in
+                Button(priority.label) {
+                    var copy = task
+                    copy.priority = priority
+                    store.saveTask(copy)
+                }
+            }
+        }
+        Menu("Move to") {
+            ForEach(store.folders) { folder in
+                Button(folder.name) {
+                    var copy = task
+                    copy.folderID = folder.id
+                    store.saveTask(copy)
+                }
+            }
+        }
+        Divider()
+        Button("Delete", role: .destructive) {
+            if app.selectedTaskID == task.id { app.selectedTaskID = nil }
+            store.deleteTask(task.id)
+        }
+    }
+
+    private func setDue(_ date: Date?) {
+        var copy = task
+        copy.due = date
+        copy.hasTime = false
+        store.saveTask(copy)
+    }
+}
+
+struct EventRow: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let event: PlannerEvent
+    var compact = false
+
+    var body: some View {
+        let calendar = store.calendar(event.calendarID)
+        HStack(alignment: .top, spacing: 10) {
+            RoundedRectangle(cornerRadius: 2)
+                .fill(calendar?.color ?? .accentColor)
+                .frame(width: 4)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.title.isEmpty ? "Untitled" : event.title)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(detail(calendar: calendar))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(compact ? 2 : 1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 6)
+        .padding(.horizontal, 10)
+        .fixedSize(horizontal: false, vertical: true)
+        .rowHighlight()
+        .onTapGesture { app.editingEvent = event }
+        .draggable("event:\(event.id)")
+        .contextMenu {
+            Button("Edit…") { app.editingEvent = event }
+            Button("Show in Calendar") {
+                app.calendarDate = event.start
+                app.selection = .calendar
+            }
+            Divider()
+            Button("Delete", role: .destructive) { store.deleteEvent(event.id) }
+        }
+    }
+
+    private func detail(calendar: PlannerCalendar?) -> String {
+        var parts = [event.isAllDay ? "All day" : DayText.timeRange(event.start, event.end)]
+        if !compact, let calendar { parts.append(calendar.name) }
+        if !event.location.isEmpty { parts.append(event.location) }
+        return parts.joined(separator: " · ")
+    }
+}
+
+struct HabitChip: View {
+    @Environment(PlannerStore.self) private var store
+    let habit: Habit
+    var day = Date()
+
+    var body: some View {
+        let done = habit.isDone(on: day)
+        Button {
+            withAnimation(.snappy(duration: 0.25)) { store.toggleHabit(habit.id, on: day) }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: done ? "checkmark.circle.fill" : habit.symbol)
+                    .contentTransition(.symbolEffect(.replace))
+                Text(habit.name)
+                let streak = habit.streak()
+                if streak > 1 {
+                    Text("\(streak)").font(.caption.weight(.semibold)).opacity(0.8)
+                }
+            }
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .foregroundStyle(done ? Color.white : habit.color)
+            .background(done ? habit.color : habit.color.opacity(0.13), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(done ? "Done today — click to undo" : "Mark as done today")
+    }
+}
+
+/// An event on the Today timeline: time on the left, and a "Now" or "in 20 min" marker when it matters.
+struct TimelineEventRow: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let event: PlannerEvent
+    let now: Date
+    /// True for the first event that hasn't started yet.
+    let isNext: Bool
+
+    var body: some View {
+        let calendar = store.calendar(event.calendarID)
+        let isNow = !event.isAllDay && event.start <= now && now < event.end
+        let isPast = !event.isAllDay && event.end <= now
+
+        HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(event.isAllDay ? "All day" : DayText.time(event.start))
+                    .font(.callout.weight(.medium))
+                    .monospacedDigit()
+                if !event.isAllDay {
+                    Text(DayText.duration(minutes: max(1, Int(event.end.timeIntervalSince(event.start) / 60))))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 70, alignment: .trailing)
+
+            RoundedRectangle(cornerRadius: 2)
+                .fill(calendar?.color ?? .accentColor)
+                .frame(width: 4)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text(event.title.isEmpty ? "Untitled" : event.title)
+                        .fontWeight(isNow ? .semibold : .regular)
+                        .lineLimit(2)
+                    if isNow {
+                        Text("Now")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Color.accentColor, in: Capsule())
+                    } else if isNext, let label = startsIn {
+                        Chip(text: label, systemImage: "clock", color: .accentColor)
+                    }
+                }
+                Text(detail(calendar: calendar))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 7)
+        .padding(.horizontal, 10)
+        .fixedSize(horizontal: false, vertical: true)
+        .opacity(isPast ? 0.5 : 1)
+        .rowHighlight()
+        .onTapGesture { app.editingEvent = event }
+        .draggable("event:\(event.id)")
+        .contextMenu {
+            Button("Edit…") { app.editingEvent = event }
+            Button("Show in Calendar") {
+                app.calendarDate = event.start
+                app.selection = .calendar
+            }
+            Divider()
+            Button("Delete", role: .destructive) { store.deleteEvent(event.id) }
+        }
+    }
+
+    /// "in 20 min" / "in 2 hr" for something starting within the next few hours.
+    private var startsIn: String? {
+        let minutes = Int((event.start.timeIntervalSince(now) / 60).rounded(.up))
+        guard minutes > 0, minutes <= 240 else { return nil }
+        return "in \(DayText.duration(minutes: minutes))"
+    }
+
+    private func detail(calendar: PlannerCalendar?) -> String {
+        var parts: [String] = []
+        if !event.isAllDay { parts.append("until \(DayText.time(event.end))") }
+        if let calendar { parts.append(calendar.name) }
+        if !event.location.isEmpty { parts.append(event.location) }
+        return parts.joined(separator: " · ")
+    }
+}

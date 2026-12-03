@@ -1,0 +1,368 @@
+import SwiftUI
+
+/// The hour-by-hour grid behind the Day, 3 Days and Week views.
+struct TimeGrid: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let days: [Date]
+
+    private let hourHeight: CGFloat = 54
+    private let gutter: CGFloat = 56
+
+    var body: some View {
+        GeometryReader { geometry in
+            let columnWidth = max(80, (geometry.size.width - gutter) / CGFloat(max(1, days.count)))
+            VStack(spacing: 0) {
+                header(columnWidth: columnWidth)
+                allDayRow(columnWidth: columnWidth)
+                Divider()
+                ScrollViewReader { proxy in
+                    ScrollView(.vertical) {
+                        HStack(alignment: .top, spacing: 0) {
+                            hourLabels
+                            ForEach(days, id: \.self) { day in
+                                DayColumn(day: day, hourHeight: hourHeight, width: columnWidth)
+                            }
+                        }
+                        .frame(height: hourHeight * 24)
+                        .padding(.vertical, 8)
+                    }
+                    .onAppear { proxy.scrollTo(7, anchor: .top) }
+                }
+            }
+        }
+    }
+
+    private func header(columnWidth: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Color.clear.frame(width: gutter, height: 1)
+            ForEach(days, id: \.self) { day in
+                HStack(spacing: 6) {
+                    Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                    Text(day.formatted(.dateTime.day()))
+                        .font(.title3.weight(day.isToday ? .bold : .regular))
+                        .foregroundStyle(day.isToday ? Color.white : Color.primary)
+                        .frame(minWidth: 28, minHeight: 28)
+                        .background(day.isToday ? Color.accentColor : Color.clear, in: Circle())
+                }
+                .frame(width: columnWidth)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// All-day events and untimed tasks sit above the grid.
+    @ViewBuilder
+    private func allDayRow(columnWidth: CGFloat) -> some View {
+        let hasAny = days.contains { day in
+            store.events(on: day).contains(where: \.isAllDay) || store.tasks(on: day).contains { !$0.hasTime }
+        }
+        if hasAny {
+            HStack(alignment: .top, spacing: 0) {
+                Text("all-day")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: gutter - 8, alignment: .trailing)
+                    .padding(.trailing, 8)
+                ForEach(days, id: \.self) { day in
+                    AllDayCell(day: day).frame(width: columnWidth, alignment: .topLeading)
+                }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private var hourLabels: some View {
+        VStack(spacing: 0) {
+            ForEach(0..<24, id: \.self) { hour in
+                Text(label(for: hour))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .frame(width: gutter - 8, height: hourHeight, alignment: .topTrailing)
+                    .offset(y: -6)
+                    .padding(.trailing, 8)
+                    .id(hour)
+            }
+        }
+    }
+
+    private func label(for hour: Int) -> String {
+        guard hour > 0, let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) else { return "" }
+        return date.formatted(.dateTime.hour())
+    }
+}
+
+private struct AllDayCell: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let day: Date
+
+    var body: some View {
+        let events = store.events(on: day).filter(\.isAllDay)
+        let tasks = store.tasks(on: day).filter { !$0.hasTime }
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(events) { event in
+                let color = store.calendar(event.calendarID)?.color ?? .accentColor
+                Text(event.title)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(color.opacity(0.22), in: RoundedRectangle(cornerRadius: 5))
+                    .onTapGesture { app.editingEvent = event }
+            }
+            ForEach(tasks.prefix(3)) { task in
+                let color = store.folder(task.folderID)?.color ?? .accentColor
+                HStack(spacing: 4) {
+                    CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: color, size: 12) {
+                        store.toggleTask(task.id)
+                    }
+                    Text(task.title)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .strikethrough(task.isDone)
+                        .foregroundStyle(task.isDone ? .secondary : .primary)
+                }
+                .padding(.horizontal, 4)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { app.selectedTaskID = task.id }
+            }
+            if tasks.count > 3 {
+                Text("+\(tasks.count - 3) more").font(.caption2).foregroundStyle(.secondary).padding(.leading, 4)
+            }
+        }
+        .padding(.horizontal, 3)
+    }
+}
+
+/// One day's column: hour lines, timed events laid out side by side, timed tasks and the current-time line.
+private struct DayColumn: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let day: Date
+    let hourHeight: CGFloat
+    let width: CGFloat
+    @State private var isDragging = false
+
+    var body: some View {
+        let dayStart = day.startOfDay
+        let dayEnd = dayStart.addingDays(1)
+        let events = store.events(on: day).filter { !$0.isAllDay }
+        let placed = CalendarLayout.place(
+            events.map { CalendarLayout.Span(id: $0.id, start: max($0.start, dayStart), end: min($0.end, dayEnd)) }
+        )
+        let tasks = store.tasks(on: day).filter(\.hasTime)
+
+        ZStack(alignment: .topLeading) {
+            if Calendar.current.isDateInWeekend(day) {
+                Color.primary.opacity(0.025)
+            }
+            Canvas { context, size in
+                for hour in 0...24 {
+                    var line = Path()
+                    let y = CGFloat(hour) * hourHeight
+                    line.move(to: CGPoint(x: 0, y: y))
+                    line.addLine(to: CGPoint(x: size.width, y: y))
+                    context.stroke(line, with: .color(.primary.opacity(0.09)), lineWidth: 1)
+                }
+                var edge = Path()
+                edge.move(to: .zero)
+                edge.addLine(to: CGPoint(x: 0, y: size.height))
+                context.stroke(edge, with: .color(.primary.opacity(0.09)), lineWidth: 1)
+            }
+
+            Color.clear
+                .contentShape(Rectangle())
+                .gesture(SpatialTapGesture().onEnded { tap in createEvent(atY: tap.location.y) })
+
+            ForEach(placed) { span in
+                if let event = events.first(where: { $0.id == span.id }) {
+                    let slot = (width - 6) / CGFloat(span.columns)
+                    let height = max(20, y(span.end, from: dayStart) - y(span.start, from: dayStart))
+                    EventBlock(
+                        event: event, width: slot - 2, height: height - 2,
+                        hourHeight: hourHeight, dayWidth: width, isDragging: $isDragging
+                    )
+                    .offset(x: 2 + CGFloat(span.column) * slot, y: y(span.start, from: dayStart) + 1)
+                }
+            }
+
+            ForEach(tasks) { task in
+                if let due = task.due {
+                    TaskBlock(task: task, width: width - 8, hourHeight: hourHeight, dayWidth: width, isDragging: $isDragging)
+                        .offset(x: 4, y: y(due, from: dayStart) + 1)
+                }
+            }
+
+            if day.isToday {
+                TimelineView(.periodic(from: .now, by: 60)) { timeline in
+                    HStack(spacing: 0) {
+                        Circle().fill(.red).frame(width: 7, height: 7)
+                        Rectangle().fill(.red).frame(height: 1.5)
+                    }
+                    .offset(x: -3, y: y(timeline.date, from: dayStart) - 3.5)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+        .frame(width: width, height: hourHeight * 24, alignment: .topLeading)
+        .zIndex(isDragging ? 1 : 0)
+    }
+
+    private func y(_ date: Date, from dayStart: Date) -> CGFloat {
+        CGFloat(date.timeIntervalSince(dayStart) / 3600) * hourHeight
+    }
+
+    private func createEvent(atY y: CGFloat) {
+        let minutes = Int(y / hourHeight * 2) * 30
+        let start = day.startOfDay.addingMinutes(min(max(0, minutes), 23 * 60))
+        app.editingEvent = store.draftEvent(start: start)
+    }
+}
+
+/// Lets a block be dragged to a new time (vertically) or day (horizontally), snapping to 15 minutes.
+private struct GridDrag: ViewModifier {
+    let hourHeight: CGFloat
+    let dayWidth: CGFloat
+    @Binding var isDragging: Bool
+    let onMove: (_ minutes: Int, _ days: Int) -> Void
+    @State private var translation: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .offset(translation)
+            .shadow(color: .black.opacity(translation == .zero ? 0 : 0.25), radius: 6, y: 3)
+            .gesture(
+                DragGesture(minimumDistance: 5, coordinateSpace: .global)
+                    .onChanged { value in
+                        translation = value.translation
+                        isDragging = true
+                    }
+                    .onEnded { value in
+                        let minutes = Int((value.translation.height / hourHeight * 4).rounded()) * 15
+                        let days = Int((value.translation.width / dayWidth).rounded())
+                        translation = .zero
+                        isDragging = false
+                        if minutes != 0 || days != 0 { onMove(minutes, days) }
+                    }
+            )
+            .zIndex(translation == .zero ? 0 : 10)
+    }
+}
+
+private struct EventBlock: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let event: PlannerEvent
+    let width: CGFloat
+    let height: CGFloat
+    let hourHeight: CGFloat
+    let dayWidth: CGFloat
+    @Binding var isDragging: Bool
+    @State private var resize: CGFloat = 0
+
+    var body: some View {
+        let calendar = store.calendar(event.calendarID)
+        let color = calendar?.color ?? .accentColor
+        let shownHeight = max(16, height + resize)
+        let canEdit = calendar?.isWritable ?? true
+
+        VStack(alignment: .leading, spacing: 1) {
+            Text(event.title.isEmpty ? "Untitled" : event.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(shownHeight > 44 ? 2 : 1)
+            if shownHeight > 32 {
+                Text(DayText.timeRange(event.start, resizedEnd))
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .padding(.vertical, 3)
+        .frame(width: max(10, width), height: shownHeight, alignment: .topLeading)
+        .background(color.opacity(0.24))
+        .overlay(alignment: .leading) { Rectangle().fill(color).frame(width: 3) }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(alignment: .bottom) {
+            if canEdit {
+                Color.clear
+                    .frame(height: 7)
+                    .contentShape(Rectangle())
+                    .onHover { inside in
+                        if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
+                    }
+                    .gesture(
+                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+                            .onChanged { resize = $0.translation.height }
+                            .onEnded { _ in
+                                var copy = event
+                                copy.end = resizedEnd
+                                resize = 0
+                                if copy.end != event.end { store.saveEvent(copy) }
+                            }
+                    )
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { app.editingEvent = event }
+        .modifier(GridDrag(hourHeight: hourHeight, dayWidth: dayWidth, isDragging: $isDragging) { minutes, days in
+            guard canEdit else { return }
+            var copy = event
+            let length = event.end.timeIntervalSince(event.start)
+            copy.start = event.start.addingDays(days).addingMinutes(minutes)
+            copy.end = copy.start.addingTimeInterval(length)
+            store.saveEvent(copy)
+        })
+        .help("\(event.title) · \(DayText.timeRange(event.start, event.end))")
+    }
+
+    /// The end time while the bottom edge is being dragged, snapped to 15 minutes.
+    private var resizedEnd: Date {
+        let delta = Int((resize / hourHeight * 4).rounded()) * 15
+        return max(event.start.addingMinutes(15), event.end.addingMinutes(delta))
+    }
+}
+
+private struct TaskBlock: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let task: PlannerTask
+    let width: CGFloat
+    let hourHeight: CGFloat
+    let dayWidth: CGFloat
+    @Binding var isDragging: Bool
+
+    var body: some View {
+        let color = store.folder(task.folderID)?.color ?? .accentColor
+        HStack(spacing: 5) {
+            CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: color, size: 13) {
+                store.toggleTask(task.id)
+            }
+            Text(task.title)
+                .font(.caption.weight(.medium))
+                .lineLimit(1)
+                .strikethrough(task.isDone)
+                .foregroundStyle(task.isDone ? .secondary : .primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 5)
+        .frame(width: max(10, width), height: 22, alignment: .leading)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
+        .contentShape(Rectangle())
+        .onTapGesture { app.selectedTaskID = task.id }
+        .modifier(GridDrag(hourHeight: hourHeight, dayWidth: dayWidth, isDragging: $isDragging) { minutes, days in
+            guard let due = task.due else { return }
+            var copy = task
+            copy.due = due.addingDays(days).addingMinutes(minutes)
+            store.saveTask(copy)
+        })
+        .help("\(task.title) · \(task.due.map(DayText.time) ?? "")")
+    }
+}

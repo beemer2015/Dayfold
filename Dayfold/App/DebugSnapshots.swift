@@ -1,0 +1,97 @@
+#if DEBUG
+import AppKit
+import SwiftUI
+
+/// Development aid for checking screens by eye: `Dayfold --demo --scene calendar-week` opens straight
+/// into a named state. Add `--light` or `--dark` to force an appearance.
+@MainActor
+enum DebugScenes {
+    private static var previewWindow: NSWindow?
+
+    static func applyIfRequested(store: PlannerStore, app: AppState) async {
+        let arguments = CommandLine.arguments
+        if arguments.contains("--dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if arguments.contains("--light") { NSApp.appearance = NSAppearance(named: .aqua) }
+        guard let index = arguments.firstIndex(of: "--scene"), arguments.indices.contains(index + 1) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        try? await Task.sleep(for: .milliseconds(600))
+
+        switch arguments[index + 1] {
+        case "upcoming-board":
+            app.selection = .upcoming
+            app.upcomingAsBoard = true
+        case "upcoming-list":
+            app.selection = .upcoming
+            app.upcomingAsBoard = false
+        case "calendar-week", "calendar-day", "calendar-3day", "calendar-month":
+            app.selection = .calendar
+            app.calendarMode = ["calendar-day": .day, "calendar-3day": .threeDay, "calendar-month": .month][arguments[index + 1]] ?? .week
+        case "tasks":
+            app.selection = .tasks
+            app.selectedTaskID = store.tasks.first { !$0.subtasks.isEmpty }?.id
+        case "folder":
+            app.selection = store.folders.dropFirst().first.map { .folder($0.id) }
+        case "notes":
+            app.selection = .notes
+            app.selectedNoteID = store.notes.first?.id
+        case let name where name.hasPrefix("notes-"):
+            await RichTextDebug.apply(scene: name, store: store, app: app)
+        case "habits":
+            app.selection = .habits
+        case "quick-add":
+            app.openQuickAdd()
+        case "quick-add-result":
+            if let created = store.add(QuickParser().parse("Coffee with Lena fri 9:30 for 1h #work")) {
+                app.selection = .calendar
+                app.reveal(created, in: store)
+            }
+        case "toast":
+            if let task = store.tasks(on: Date()).first(where: { !$0.isDone }) { store.toggleTask(task.id) }
+        case "label":
+            app.selection = store.taskTags.first.map { .label($0) }
+        case "status":
+            // Prints where this app's menu bar item sits, in top-left screen coordinates.
+            let height = NSScreen.main?.frame.height ?? 0
+            for window in NSApp.windows where window.isVisible && window.className.contains("StatusBar") && window.frame.minY >= 0 {
+                let f = window.frame
+                print("STATUS \(Int(f.minX)) \(Int(height - f.maxY)) \(Int(f.width)) \(Int(f.height))")
+            }
+            fflush(stdout)
+        case "menubar":
+            // The real panel only opens from the menu bar, so show the same view in a plain window.
+            let host = NSHostingView(rootView: MenuBarView().environment(store).environment(app).environment(VoiceDebug.controller))
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 344, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+            window.title = "Menu bar panel"
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            previewWindow = window
+        case let name where name.hasPrefix("voice"):
+            await VoiceDebug.apply(scene: name, store: store, app: app)
+        case "assistant":
+            // A canned conversation with one pending and one applied proposal. No model call.
+            app.assistant.availabilityOverride = .ready
+            app.assistant.refreshAvailability()
+            app.assistant.loadDebugConversation(store: store)
+            app.showAssistant = true
+        case "assistant-empty":
+            app.assistant.availabilityOverride = .ready
+            app.assistant.refreshAvailability()
+            app.showAssistant = true
+        case "assistant-off", "assistant-downloading", "assistant-unsupported":
+            app.assistant.availabilityOverride = ["assistant-off": .appleIntelligenceOff, "assistant-downloading": .downloading][arguments[index + 1]] ?? .unsupportedDevice
+            app.assistant.refreshAvailability()
+            app.showAssistant = true
+        case "assistant-live":
+            // Asks the real model one question and prints what happened. Proposals are printed, never applied.
+            app.showAssistant = true
+            await AssistantController.runLiveCheck(app.assistant, store: store)
+        case "event-editor":
+            app.editingEvent = store.events(on: Date()).first { !$0.isAllDay }
+        default:
+            app.selection = .today
+        }
+    }
+}
+#endif
