@@ -59,7 +59,7 @@ struct DayfoldApp: App {
         IntentContext.store = store
         AppDelegate.usesGlobalShortcut = isLive
         // `--widget-feed` lets a demo run write the widgets' snapshot too, for checking the hand-off.
-        if isLive || arguments.contains("--widget-feed") { WidgetFeed.shared.start(store: store) }
+        if isLive || arguments.contains("--widget-feed") { WidgetFeed.shared.start(store: store, isDemo: !isLive) }
         _notifications = State(initialValue: NotificationCoordinator(
             store: store, client: isLive ? LiveNotificationClient() : nil, defaults: isLive ? .standard : nil
         ))

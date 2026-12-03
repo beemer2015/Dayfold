@@ -33,13 +33,20 @@ final class WidgetFeed {
     static let shared = WidgetFeed()
 
     private var store: PlannerStore?
+    /// Where the snapshot goes. Demo runs write a separate file and leave the real widgets alone.
+    private var fileURL = WidgetSnapshot.fileURL
+    private var reloadsWidgets = true
     private var lastWritten: WidgetSnapshot?
     private var pending: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
 
-    func start(store: PlannerStore) {
+    func start(store: PlannerStore, isDemo: Bool = false) {
         guard self.store == nil else { return }
         self.store = store
+        if isDemo {
+            fileURL = WidgetSnapshot.folder.appendingPathComponent("demo.json")
+            reloadsWidgets = false
+        }
         // A new day, or a change of accent colour, also changes what the widgets should show.
         for name in [NSNotification.Name.NSCalendarDayChanged, UserDefaults.didChangeNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -82,9 +89,9 @@ final class WidgetFeed {
         let snapshot = WidgetSnapshot.make(from: store)
         guard snapshot != lastWritten else { return }
         do {
-            try snapshot.write()
+            try snapshot.write(to: fileURL)
             lastWritten = snapshot
-            WidgetCenter.shared.reloadAllTimelines()
+            if reloadsWidgets { WidgetCenter.shared.reloadAllTimelines() }
         } catch {
             // Widgets are a convenience; the planner carries on without them.
         }
