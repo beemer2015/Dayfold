@@ -10,13 +10,20 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Calendar** – day, 3-day, week and month views; drag to move or resize events.
 - **Tasks** – folders, tags, priorities, subtasks and due dates.
 - **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h".
-- **Notes** – rich text, with voice notes transcribed on the Mac.
+- **Quick capture from any app** – a system-wide shortcut (⌃⌥K by default) opens a small floating field.
+- **Notes** – rich text, with voice notes transcribed on the Mac, and a one-way import from Apple Notes.
 - **Habits** – daily check-offs with streaks.
-- **Menu bar panel** – today's agenda, a mini month and quick entry. Close the window and Dayfold stays in the menu bar, out of the Dock.
+- **Menu bar panel** – today's agenda, a week strip and quick entry. Close the window and Dayfold stays in the menu bar, out of the Dock. It can open at login.
+- **Desktop widget** – today's next events and open tasks, in three sizes.
 - **Reminders** – local notifications for events and tasks.
 - **Assistant** – questions about your day answered by Apple's on-device model; it proposes changes and you approve them.
+- **Shortcuts and Siri** – "Add to Dayfold", "Add Note to Dayfold" and "Get Today from Dayfold" actions.
+- **Backup** – one folder with your notes as Markdown, voice recordings and the planner file; restore from it later.
+- **Appearance** – light or dark, nine accent colours, comfortable or compact rows.
 
 Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar and Reminders.
+
+![Quick capture](screenshots/quick-capture.png)
 
 | | |
 |---|---|

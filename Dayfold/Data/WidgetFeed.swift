@@ -1,0 +1,92 @@
+import AppKit
+import Observation
+import WidgetKit
+
+extension WidgetSnapshot {
+    /// Today as the planner has it: events on the day, tasks due or overdue, and the habit count.
+    @MainActor
+    static func make(from store: PlannerStore, now: Date = Date(), accent: String = AccentChoice.current.rawValue) -> WidgetSnapshot {
+        let events = store.events(on: now).map { event in
+            Event(
+                id: event.id, title: event.title.isEmpty ? "Untitled" : event.title, start: event.start, end: event.end,
+                isAllDay: event.isAllDay, colorHex: store.calendar(event.calendarID)?.colorHex ?? "#0E9C8F"
+            )
+        }
+        let overdue = store.overdueTasks
+        let tasks = (overdue + store.tasks(on: now)).map { task in
+            Item(
+                id: task.id, title: task.title, due: task.due, hasTime: task.hasTime,
+                isOverdue: overdue.contains { $0.id == task.id }, isDone: task.isDone, isImportant: task.priority == .high,
+                colorHex: store.folder(task.folderID)?.colorHex ?? "#0E9C8F"
+            )
+        }
+        return WidgetSnapshot(
+            day: now.startOfDay, events: events, tasks: tasks,
+            habitsDone: store.habits.filter { $0.isDone(on: now) }.count, habitsTotal: store.habits.count, accent: accent
+        )
+    }
+}
+
+/// Keeps the widgets' snapshot file in step with the planner, and tells WidgetKit when it changed.
+@MainActor
+final class WidgetFeed {
+    static let shared = WidgetFeed()
+
+    private var store: PlannerStore?
+    private var lastWritten: WidgetSnapshot?
+    private var pending: Task<Void, Never>?
+    private var observers: [NSObjectProtocol] = []
+
+    func start(store: PlannerStore) {
+        guard self.store == nil else { return }
+        self.store = store
+        // A new day, or a change of accent colour, also changes what the widgets should show.
+        for name in [NSNotification.Name.NSCalendarDayChanged, UserDefaults.didChangeNotification] {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { WidgetFeed.shared.schedule() }
+            })
+        }
+        watch()
+        schedule()
+    }
+
+    /// Re-arms itself each time anything the snapshot is built from changes.
+    private func watch() {
+        guard let store else { return }
+        withObservationTracking {
+            _ = store.events
+            _ = store.tasks
+            _ = store.habits
+            _ = store.calendars
+            _ = store.folders
+            _ = store.hiddenCalendarIDs
+        } onChange: {
+            Task { @MainActor in
+                WidgetFeed.shared.schedule()
+                WidgetFeed.shared.watch()
+            }
+        }
+    }
+
+    private func schedule() {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled else { return }
+            write()
+        }
+    }
+
+    private func write() {
+        guard let store else { return }
+        let snapshot = WidgetSnapshot.make(from: store)
+        guard snapshot != lastWritten else { return }
+        do {
+            try snapshot.write()
+            lastWritten = snapshot
+            WidgetCenter.shared.reloadAllTimelines()
+        } catch {
+            // Widgets are a convenience; the planner carries on without them.
+        }
+    }
+}

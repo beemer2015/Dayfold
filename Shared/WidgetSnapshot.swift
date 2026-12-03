@@ -1,0 +1,58 @@
+import Foundation
+
+/// What the desktop widgets show: today's events and tasks, as the app last saw them. The app
+/// writes this small file whenever the day's plans change, and the widget extension reads it.
+/// (The two run in separate sandboxes; this file, in a folder both are allowed to use, is how
+/// they share. With a paid developer account this would become an App Group.)
+struct WidgetSnapshot: Codable, Equatable {
+    struct Event: Codable, Equatable, Identifiable {
+        var id: String
+        var title: String
+        var start: Date
+        var end: Date
+        var isAllDay: Bool
+        var colorHex: String
+    }
+
+    struct Item: Codable, Equatable, Identifiable {
+        var id: String
+        var title: String
+        var due: Date?
+        var hasTime: Bool
+        var isOverdue: Bool
+        var isDone: Bool
+        var isImportant: Bool
+        var colorHex: String
+    }
+
+    /// The start of the day this describes. A widget showing another day's snapshot says so.
+    var day: Date
+    var events: [Event] = []
+    var tasks: [Item] = []
+    var habitsDone = 0
+    var habitsTotal = 0
+    /// The accent colour chosen in Settings (an `AccentChoice` name).
+    var accent = "teal"
+
+    var openTasks: [Item] { tasks.filter { !$0.isDone } }
+    var doneCount: Int { tasks.filter(\.isDone).count + habitsDone }
+    var totalCount: Int { tasks.count + habitsTotal }
+
+    static var folder: URL {
+        // The real home folder: inside a sandbox NSHomeDirectory() is the app's own container.
+        let home = getpwuid(getuid()).flatMap { $0.pointee.pw_dir }.map { String(cString: $0) } ?? NSHomeDirectory()
+        return URL(fileURLWithPath: home).appendingPathComponent("Library/Application Support/Dayfold Widget", isDirectory: true)
+    }
+
+    static var fileURL: URL { folder.appendingPathComponent("today.json") }
+
+    static func load(from url: URL = fileURL) -> WidgetSnapshot? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)
+    }
+
+    func write(to url: URL = fileURL) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try JSONEncoder().encode(self).write(to: url, options: .atomic)
+    }
+}

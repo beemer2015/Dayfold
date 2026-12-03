@@ -233,6 +233,33 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertTrue(text.hasSuffix("."))
     }
 
+    // MARK: Widgets
+
+    func testWidgetSnapshotDescribesTodayAndSurvivesARoundTrip() throws {
+        let store = makeStore(SampleData.make())
+        let now = Date()
+        let snapshot = WidgetSnapshot.make(from: store, now: now, accent: "purple")
+        XCTAssertEqual(snapshot.day, now.startOfDay)
+        XCTAssertEqual(snapshot.events.count, store.events(on: now).count)
+        XCTAssertEqual(snapshot.tasks.count, store.tasks(on: now).count + store.overdueTasks.count)
+        XCTAssertEqual(snapshot.tasks.filter(\.isOverdue).count, store.overdueTasks.count)
+        XCTAssertEqual(snapshot.habitsTotal, store.habits.count)
+        XCTAssertEqual(snapshot.accent, "purple")
+        XCTAssertEqual(snapshot.totalCount, snapshot.tasks.count + snapshot.habitsTotal)
+        XCTAssertEqual(snapshot.openTasks.count, snapshot.tasks.filter { !$0.isDone }.count)
+
+        let file = try makeFolder().appendingPathComponent("nested/today.json")
+        try snapshot.write(to: file)
+        XCTAssertEqual(WidgetSnapshot.load(from: file), snapshot)
+        XCTAssertNil(WidgetSnapshot.load(from: file.deletingLastPathComponent().appendingPathComponent("missing.json")))
+    }
+
+    func testWidgetSnapshotLivesOutsideTheAppContainer() {
+        let path = WidgetSnapshot.fileURL.path
+        XCTAssertTrue(path.hasSuffix("/Library/Application Support/Dayfold Widget/today.json"))
+        XCTAssertFalse(path.contains("/Library/Containers/"), "the widget extension can't read the app's own container")
+    }
+
     // MARK: Appearance and shortcuts
 
     func testAppearanceChoicesHaveSensibleDefaults() {

@@ -207,7 +207,7 @@ struct SidebarView: View {
         }
         .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         // Sidebar icons take the system accent unless told otherwise.
-        .listItemTint(Color.appAccent)
+        .labelStyle(SidebarLabelStyle())
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {
@@ -298,6 +298,17 @@ struct ColorSwatches: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Colour \(hex)")
             }
+        }
+    }
+}
+
+/// Colours sidebar icons with the accent chosen in Settings. An icon that sets its own colour keeps it.
+private struct SidebarLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Label {
+            configuration.title
+        } icon: {
+            configuration.icon.foregroundStyle(Color.appAccent)
         }
     }
 }
