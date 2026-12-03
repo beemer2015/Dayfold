@@ -175,7 +175,7 @@ private struct RecordingRow: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 26, height: 26)
-                    .background(hasAudio ? Color.accentColor : Color.secondary.opacity(0.5), in: Circle())
+                    .background(hasAudio ? Color.appAccent : Color.secondary.opacity(0.5), in: Circle())
             }
             .buttonStyle(.plain)
             .disabled(!hasAudio || voice.isRecording)

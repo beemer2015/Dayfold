@@ -87,6 +87,16 @@ enum DebugScenes {
             // Asks the real model one question and prints what happened. Proposals are printed, never applied.
             app.showAssistant = true
             await AssistantController.runLiveCheck(app.assistant, store: store)
+        case "all-done":
+            // Ticks off everything for today, to show the filled ring and its celebration.
+            for task in store.tasks(on: Date()) + store.overdueTasks where !task.isDone { store.toggleTask(task.id, announce: false) }
+            for habit in store.habits where !habit.isDone(on: Date()) { store.toggleHabit(habit.id) }
+        case "capture":
+            QuickCapturePanel.shared.show()
+        case "capture-typed":
+            QuickCapturePanel.shared.show(prefill: "Call the bank tomorrow 3pm !high #admin")
+        case "import-notes":
+            app.selection = .notes
         case "event-editor":
             app.editingEvent = store.events(on: Date()).first { !$0.isAllDay }
         default:

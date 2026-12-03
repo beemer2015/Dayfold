@@ -80,6 +80,8 @@ private struct DaySummary: View {
     let tasks: [PlannerTask]
     let overdue: [PlannerTask]
     let nextEvent: PlannerEvent?
+    /// Counts up each time the day's ring fills, to set off the celebration.
+    @State private var celebrations = 0
 
     var body: some View {
         let openTasks = tasks.filter { !$0.isDone }
@@ -87,22 +89,40 @@ private struct DaySummary: View {
         let habitsDone = store.habits.filter { $0.isDone(on: now) }.count
         let total = tasks.count + overdue.count + store.habits.count
         let done = doneTasks + habitsDone
+        let allDone = total > 0 && done == total
 
         HStack(spacing: 22) {
             ZStack {
                 ProgressRing(fraction: total == 0 ? 0 : Double(done) / Double(total), size: 84, lineWidth: 9)
                     .animation(.snappy(duration: 0.4), value: done)
-                VStack(spacing: -2) {
-                    Text("\(done)")
-                        .font(.system(.title, design: .rounded, weight: .bold))
-                        .contentTransition(.numericText())
-                        .animation(.snappy, value: done)
-                    Text("of \(total)").font(.caption).foregroundStyle(.secondary)
+                if allDone {
+                    VStack(spacing: 1) {
+                        Image(systemName: "checkmark")
+                            .font(.system(.title2, design: .rounded, weight: .bold))
+                            .foregroundStyle(.tint)
+                            .symbolEffect(.bounce, value: celebrations)
+                        Text("All done").font(.caption2.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                } else {
+                    VStack(spacing: -2) {
+                        Text("\(done)")
+                            .font(.system(.title, design: .rounded, weight: .bold))
+                            .contentTransition(.numericText())
+                            .animation(.snappy, value: done)
+                        Text("of \(total)").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
-            .help("\(done) of \(total) tasks and habits done today")
+            .animation(.spring(duration: 0.4, bounce: 0.4), value: allDone)
+            .overlay { CelebrationBurst(trigger: celebrations).frame(width: 190, height: 190) }
+            .onChange(of: allDone) { _, isDone in
+                if isDone { celebrations += 1 }
+            }
+            .help(allDone ? "Everything for today is done" : "\(done) of \(total) tasks and habits done today")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("\(done) of \(total) tasks and habits done today")
+            .accessibilityLabel(allDone ? "Everything for today is done" : "\(done) of \(total) tasks and habits done today")
 
             VStack(alignment: .leading, spacing: 4) {
                 SummaryLine(symbol: "calendar", color: .blue, title: eventsTitle, detail: eventsDetail) {
@@ -110,7 +130,7 @@ private struct DaySummary: View {
                     app.calendarMode = .day
                     app.selection = .calendar
                 }
-                SummaryLine(symbol: "checkmark.circle", color: .accentColor, title: tasksTitle(open: openTasks.count), detail: tasksDetail(open: openTasks)) {
+                SummaryLine(symbol: "checkmark.circle", color: .appAccent, title: tasksTitle(open: openTasks.count), detail: tasksDetail(open: openTasks)) {
                     app.selection = .tasks
                 }
                 if !store.habits.isEmpty {
@@ -183,5 +203,52 @@ private struct SummaryLine: View {
             .rowHighlight()
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A short burst of coloured dots around the ring when the last thing for the day is ticked off.
+/// Skipped when Reduce Motion is on.
+private struct CelebrationBurst: View {
+    var trigger: Int
+    @State private var startedAt: Date?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let duration = 1.1
+    private static let colors: [Color] = Palette.hexes.prefix(8).map { Color(hex: $0) }
+
+    var body: some View {
+        TimelineView(.animation(paused: startedAt == nil)) { timeline in
+            Canvas { context, size in
+                guard let startedAt else { return }
+                let progress = timeline.date.timeIntervalSince(startedAt) / Self.duration
+                guard progress >= 0, progress < 1 else { return }
+                // Fast at first, then drifting to a stop.
+                let eased = 1 - pow(1 - progress, 3)
+                let center = CGPoint(x: size.width / 2, y: size.height / 2)
+                let count = 18
+                for index in 0..<count {
+                    // Alternate dots travel a little further, so the burst reads as two rings.
+                    let reach: CGFloat = index.isMultiple(of: 2) ? 44 : 30
+                    let angle = Double(index) / Double(count) * 2 * .pi + (index.isMultiple(of: 2) ? 0 : 0.12)
+                    let distance = 46 + reach * eased
+                    let dot = (index.isMultiple(of: 3) ? 7.0 : 5.0) * (1 - progress * 0.6)
+                    let point = CGPoint(x: center.x + cos(angle) * distance, y: center.y + sin(angle) * distance)
+                    let rect = CGRect(x: point.x - dot / 2, y: point.y - dot / 2, width: dot, height: dot)
+                    context.opacity = min(1, (1 - progress) * 1.6)
+                    context.fill(Path(ellipseIn: rect), with: .color(Self.colors[index % Self.colors.count]))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onChange(of: trigger) {
+            guard !reduceMotion else { return }
+            let now = Date()
+            startedAt = now
+            Task {
+                try? await Task.sleep(for: .seconds(Self.duration + 0.1))
+                if startedAt == now { startedAt = nil }
+            }
+        }
     }
 }

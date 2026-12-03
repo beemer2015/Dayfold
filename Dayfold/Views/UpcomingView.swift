@@ -81,7 +81,7 @@ private struct BoardColumn: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(DayText.relative(day))
                         .font(.headline)
-                        .foregroundStyle(day.isToday ? Color.accentColor : Color.primary)
+                        .foregroundStyle(day.isToday ? Color.appAccent : Color.primary)
                     Text(day.formatted(.dateTime.day().month(.abbreviated)))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -120,7 +120,7 @@ private struct BoardColumn: View {
         .cardBackground()
         .overlay {
             if isTargeted {
-                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.accentColor, lineWidth: 2)
+                RoundedRectangle(cornerRadius: 14).strokeBorder(Color.appAccent, lineWidth: 2)
             }
         }
         .dropDestination(for: String.self) { items, _ in

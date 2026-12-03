@@ -104,6 +104,8 @@ struct Note: Identifiable, Codable, Hashable {
     var rich: RichDocument?
     /// Voice recordings attached to the note. Optional so older files still load.
     var recordings: [NoteRecording]?
+    /// For a note copied in from Apple Notes: that note's identifier there, so it isn't imported twice.
+    var importedFrom: String?
 }
 
 struct Habit: Identifiable, Codable, Hashable {

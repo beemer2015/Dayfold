@@ -4,6 +4,7 @@ struct NotesView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
     @State private var search = ""
+    @State private var showImport = false
 
     private var filtered: [Note] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -36,6 +37,15 @@ struct NotesView: View {
                         Image(systemName: "square.and.pencil")
                     }
                     .help("New note")
+                    Menu {
+                        Button("Import from Apple Notes…") { showImport = true }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help("More")
                 }
                 .padding(12)
 
@@ -67,7 +77,11 @@ struct NotesView: View {
             }
         }
         .animation(.smooth(duration: 0.2), value: app.selectedNoteID)
+        .sheet(isPresented: $showImport) { AppleNotesImportSheet().environment(store) }
         .onAppear {
+            #if DEBUG
+            if CommandLine.arguments.contains("import-notes") { showImport = true }
+            #endif
             if app.selectedNoteID == nil { app.selectedNoteID = filtered.first?.id }
         }
     }
@@ -260,7 +274,7 @@ struct MarkdownPreview: View {
                 .foregroundStyle(.secondary)
                 .padding(.leading, 12)
                 .overlay(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 1.5).fill(Color.accentColor.opacity(0.6)).frame(width: 3)
+                    RoundedRectangle(cornerRadius: 1.5).fill(Color.appAccent.opacity(0.6)).frame(width: 3)
                 }
         case .code(let text):
             Text(text)

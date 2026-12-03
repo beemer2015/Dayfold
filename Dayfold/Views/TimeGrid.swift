@@ -40,12 +40,12 @@ struct TimeGrid: View {
                 HStack(spacing: 6) {
                     Text(day.formatted(.dateTime.weekday(.abbreviated)).uppercased())
                         .font(.caption.weight(.medium))
-                        .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(day.isToday ? Color.appAccent : Color.secondary)
                     Text(day.formatted(.dateTime.day()))
                         .font(.title3.weight(day.isToday ? .bold : .regular))
                         .foregroundStyle(day.isToday ? Color.white : Color.primary)
                         .frame(minWidth: 28, minHeight: 28)
-                        .background(day.isToday ? Color.accentColor : Color.clear, in: Circle())
+                        .background(day.isToday ? Color.appAccent : Color.clear, in: Circle())
                 }
                 .frame(width: columnWidth)
             }
@@ -104,7 +104,7 @@ private struct AllDayCell: View {
         let tasks = store.tasks(on: day).filter { !$0.hasTime }
         VStack(alignment: .leading, spacing: 2) {
             ForEach(events) { event in
-                let color = store.calendar(event.calendarID)?.color ?? .accentColor
+                let color = store.calendar(event.calendarID)?.color ?? .appAccent
                 Text(event.title)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
@@ -115,7 +115,7 @@ private struct AllDayCell: View {
                     .onTapGesture { app.editingEvent = event }
             }
             ForEach(tasks.prefix(3)) { task in
-                let color = store.folder(task.folderID)?.color ?? .accentColor
+                let color = store.folder(task.folderID)?.color ?? .appAccent
                 HStack(spacing: 4) {
                     CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: color, size: 12) {
                         store.toggleTask(task.id)
@@ -267,7 +267,7 @@ private struct EventBlock: View {
 
     var body: some View {
         let calendar = store.calendar(event.calendarID)
-        let color = calendar?.color ?? .accentColor
+        let color = calendar?.color ?? .appAccent
         let shownHeight = max(16, height + resize)
         let canEdit = calendar?.isWritable ?? true
 
@@ -339,7 +339,7 @@ private struct TaskBlock: View {
     @Binding var isDragging: Bool
 
     var body: some View {
-        let color = store.folder(task.folderID)?.color ?? .accentColor
+        let color = store.folder(task.folderID)?.color ?? .appAccent
         HStack(spacing: 5) {
             CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: color, size: 13) {
                 store.toggleTask(task.id)

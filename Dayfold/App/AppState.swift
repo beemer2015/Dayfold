@@ -55,6 +55,16 @@ final class AppState {
         if remembersPreferences { UserDefaults.standard.set(value, forKey: key) }
     }
 
+    /// Moves the calendar one screenful earlier (-1) or later (1) in whichever view is showing.
+    func stepCalendar(_ direction: Int) {
+        switch calendarMode {
+        case .day: calendarDate = calendarDate.addingDays(direction)
+        case .threeDay: calendarDate = calendarDate.addingDays(3 * direction)
+        case .week: calendarDate = calendarDate.addingDays(7 * direction)
+        case .month: calendarDate = Calendar.current.date(byAdding: .month, value: direction, to: calendarDate) ?? calendarDate
+        }
+    }
+
     func openQuickAdd(kind: ParsedEntry.Kind? = nil) {
         quickAddKind = kind
         showQuickAdd = true

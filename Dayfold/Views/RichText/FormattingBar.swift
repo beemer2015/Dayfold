@@ -66,9 +66,9 @@ private struct BarButton: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: isOn ? .semibold : .regular))
-                .foregroundStyle(isOn ? Color.accentColor : Color.primary.opacity(0.8))
+                .foregroundStyle(isOn ? Color.appAccent : Color.primary.opacity(0.8))
                 .frame(width: 28, height: 24)
-                .background(isOn ? Color.accentColor.opacity(0.16) : isHovering ? Color.primary.opacity(0.055) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(isOn ? Color.appAccent.opacity(0.16) : isHovering ? Color.primary.opacity(0.055) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)

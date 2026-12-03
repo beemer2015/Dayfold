@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct DayfoldApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var store: PlannerStore
     @State private var app: AppState
     @State private var voice: VoiceNotes
@@ -54,6 +55,9 @@ struct DayfoldApp: App {
         // The live client installs the notification delegate here, before the app finishes launching,
         // so a click on an alert that launched Dayfold still arrives.
         let isLive = !arguments.contains("--demo") && !isTesting
+        QuickCapturePanel.shared.store = store
+        IntentContext.store = store
+        AppDelegate.usesGlobalShortcut = isLive
         _notifications = State(initialValue: NotificationCoordinator(
             store: store, client: isLive ? LiveNotificationClient() : nil, defaults: isLive ? .standard : nil
         ))
@@ -66,6 +70,7 @@ struct DayfoldApp: App {
                 .environment(app)
                 .environment(voice)
                 .frame(minWidth: 940, minHeight: 580)
+                .appAccentTint()
                 #if DEBUG
                 .task { await DebugScenes.applyIfRequested(store: store, app: app) }
                 .modifier(NotificationDebugScenes(store: store, app: app, notifications: notifications))
@@ -109,6 +114,7 @@ struct DayfoldApp: App {
                 .environment(store)
                 .environment(app)
                 .environment(voice)
+                .appAccentTint()
         } label: {
             MenuBarLabel()
                 .modifier(NotificationRouter())
@@ -123,6 +129,8 @@ struct DayfoldApp: App {
             SettingsView()
                 .environment(store)
                 .environment(notifications)
+                .environment(voice)
+                .tint(Color.appAccent)
         }
     }
 }
@@ -150,7 +158,7 @@ private struct MenuBarLabel: View {
         .task {
             try? await Task.sleep(for: .milliseconds(400))
             let hasPlannerWindow = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }
-            if !hasPlannerWindow { openWindow(id: "main") }
+            if !hasPlannerWindow, !AppDelegate.launchedAtLogin { openWindow(id: "main") }
             #if DEBUG
             // `--dock-cycle`: close the planner, then reopen it the way the menu bar panel does,
             // so the Dock icon coming and going can be checked without a click.

@@ -29,7 +29,7 @@ struct HabitsView: View {
                             ForEach(week, id: \.self) { day in
                                 Text(day.formatted(.dateTime.weekday(.narrow)))
                                     .font(.caption.weight(day.isToday ? .bold : .regular))
-                                    .foregroundStyle(day.isToday ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(day.isToday ? Color.appAccent : Color.secondary)
                                     .frame(width: 34)
                             }
                         }

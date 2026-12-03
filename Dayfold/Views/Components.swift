@@ -4,7 +4,7 @@ import SwiftUI
 struct CheckCircle: View {
     var isDone: Bool
     var progress: Double?
-    var color: Color = .accentColor
+    var color: Color = .appAccent
     var size: CGFloat = 18
     var action: () -> Void
     @State private var isHovering = false
@@ -55,7 +55,7 @@ struct Pie: Shape {
 
 struct ProgressRing: View {
     var fraction: Double
-    var color: Color = .accentColor
+    var color: Color = .appAccent
     var size: CGFloat = 22
     var lineWidth: CGFloat = 3
 
@@ -200,7 +200,7 @@ struct RowHighlight: ViewModifier {
     }
 
     private var fill: Color {
-        if isSelected { return Color.accentColor.opacity(0.16) }
+        if isSelected { return Color.appAccent.opacity(0.16) }
         return isHovering ? Color.primary.opacity(0.055) : .clear
     }
 }
@@ -256,7 +256,7 @@ struct ParsePreview: View {
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            Chip(text: entry.kind.label, systemImage: entry.kind.symbol, color: .accentColor)
+            Chip(text: entry.kind.label, systemImage: entry.kind.symbol, color: .appAccent)
             if let day = entry.day {
                 Chip(text: DayText.relative(day), systemImage: "calendar", color: .primary)
             }
@@ -310,7 +310,7 @@ struct QuickEntryField: View {
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isFocused ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: 1)
+                    .strokeBorder(isFocused ? Color.appAccent : Color(nsColor: .separatorColor), lineWidth: 1)
             )
             if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                 ParsePreview(entry: parsed).padding(.leading, 4)

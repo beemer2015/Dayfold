@@ -5,25 +5,14 @@ struct CalendarScreen: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
-        @Bindable var app = app
         VStack(spacing: 0) {
             HStack(spacing: 12) {
-                Text(title).font(.title.weight(.bold))
+                Text(title)
+                    .font(.title.weight(.bold))
+                    .contentTransition(.numericText())
+                    .animation(.smooth(duration: 0.25), value: title)
                 Spacer()
-                Picker("View", selection: $app.calendarMode) {
-                    ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                ControlGroup {
-                    Button { step(-1) } label: { Image(systemName: "chevron.left") }
-                        .help("Earlier")
-                    Button("Today") { app.calendarDate = Date() }
-                    Button { step(1) } label: { Image(systemName: "chevron.right") }
-                        .help("Later")
-                }
-                .fixedSize()
+                // The view switcher and the earlier / Today / later buttons live in the toolbar (see RootView).
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
@@ -102,15 +91,6 @@ struct CalendarScreen: View {
         }
     }
 
-    private func step(_ direction: Int) {
-        let calendar = Calendar.current
-        switch app.calendarMode {
-        case .day: app.calendarDate = app.calendarDate.addingDays(direction)
-        case .threeDay: app.calendarDate = app.calendarDate.addingDays(3 * direction)
-        case .week: app.calendarDate = app.calendarDate.addingDays(7 * direction)
-        case .month: app.calendarDate = calendar.date(byAdding: .month, value: direction, to: app.calendarDate) ?? app.calendarDate
-        }
-    }
 }
 
 // MARK: - Month
@@ -175,7 +155,7 @@ private struct MonthCell: View {
                     .font(.callout.weight(day.isToday ? .bold : .regular))
                     .foregroundStyle(day.isToday ? Color.white : (isInMonth ? Color.primary : Color.secondary.opacity(0.6)))
                     .frame(minWidth: 24, minHeight: 24)
-                    .background(day.isToday ? Color.accentColor : Color.clear, in: Circle())
+                    .background(day.isToday ? Color.appAccent : Color.clear, in: Circle())
             }
             .buttonStyle(.plain)
             .help("Open this day")
@@ -229,21 +209,21 @@ private struct MonthCell: View {
     }
 
     private var cellFill: Color {
-        if isTargeted { return Color.accentColor.opacity(0.14) }
-        if day.isToday { return Color.accentColor.opacity(0.06) }
+        if isTargeted { return Color.appAccent.opacity(0.14) }
+        if day.isToday { return Color.appAccent.opacity(0.06) }
         return Calendar.current.isDateInWeekend(day) ? Color.primary.opacity(0.025) : .clear
     }
 
     private var items: [Item] {
         let events = store.events(on: day).map { event in
             Item(
-                id: "event:\(event.id)", title: event.title, color: store.calendar(event.calendarID)?.color ?? .accentColor,
+                id: "event:\(event.id)", title: event.title, color: store.calendar(event.calendarID)?.color ?? .appAccent,
                 isTask: false, isDone: false, payload: "event:\(event.id)"
             )
         }
         let tasks = store.tasks(on: day).map { task in
             Item(
-                id: "task:\(task.id)", title: task.title, color: store.folder(task.folderID)?.color ?? .accentColor,
+                id: "task:\(task.id)", title: task.title, color: store.folder(task.folderID)?.color ?? .appAccent,
                 isTask: true, isDone: task.isDone, payload: "task:\(task.id)"
             )
         }

@@ -550,6 +550,58 @@ final class PlannerStore {
         }
     }
 
+    /// Copies one note in from Apple Notes. Returns nil if that note was imported before.
+    @discardableResult
+    func importAppleNote(_ summary: AppleNoteSummary, html: String) -> Note? {
+        guard !notes.contains(where: { $0.importedFrom == summary.id }) else { return nil }
+        var note = Note(title: summary.title)
+        note.setRich(NotesHTML.document(from: html, droppingTitle: summary.title))
+        note.importedFrom = summary.id
+        if let modified = summary.modified {
+            note.createdAt = modified
+            note.updatedAt = modified
+        }
+        notes.append(note)
+        persist()
+        return note
+    }
+
+    /// Identifiers of the Apple Notes that have already been copied in.
+    var importedAppleNoteIDs: Set<String> { Set(notes.compactMap(\.importedFrom)) }
+
+    // MARK: Backup
+
+    /// Everything Dayfold stores itself, as it would be written to disk.
+    var savedState: SavedState {
+        if !isApple { syncStash() }
+        return SavedState(mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta, hiddenCalendarIDs: hiddenCalendarIDs)
+    }
+
+    /// Replaces what is stored on this Mac with the contents of a backup. Where events and tasks live
+    /// (this Mac, or Apple Calendar and Reminders) stays as it is, and Apple's data is never touched.
+    func restore(_ state: SavedState) {
+        // Keep a copy of what is about to be replaced, beside the planner file.
+        if let fileURL {
+            flush()
+            let copy = fileURL.deletingLastPathComponent()
+                .appendingPathComponent("planner-before-restore-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.copyItem(at: fileURL, to: copy)
+        }
+        stash = state.local
+        if stash.folders.isEmpty { stash.folders = Collections.defaultFolders }
+        if stash.calendars.isEmpty { stash.calendars = Collections.defaultCalendars }
+        notes = state.notes
+        habits = state.habits
+        taskMeta.merge(state.taskMeta) { _, restored in restored }
+        if isApple {
+            scheduleAppleReload()
+        } else {
+            showLocal()
+        }
+        // `persist` copies what is on screen into the stash when showing local plans, which is now the restored set.
+        persist()
+    }
+
     // MARK: Habits
 
     func addHabit(name: String, symbol: String, colorHex: String) {

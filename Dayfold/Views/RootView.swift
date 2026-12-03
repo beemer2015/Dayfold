@@ -17,6 +17,27 @@ struct RootView: View {
                 .background(Color(nsColor: .windowBackgroundColor))
                 .navigationTitle("")
                 .toolbar {
+                if app.selection == .calendar {
+                    // On the calendar, its own controls sit on the toolbar's glass with everything else.
+                    ToolbarItem(placement: .navigation) {
+                        ControlGroup {
+                            Button { app.stepCalendar(-1) } label: { Label("Earlier", systemImage: "chevron.left") }
+                                .help("Earlier")
+                            Button("Today") { app.calendarDate = Date() }
+                                .help("Go to today")
+                            Button { app.stepCalendar(1) } label: { Label("Later", systemImage: "chevron.right") }
+                                .help("Later")
+                        }
+                    }
+                    ToolbarItem(placement: .principal) {
+                        Picker("View", selection: $app.calendarMode) {
+                            ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .help("Day, 3 days, week or month")
+                    }
+                }
                 ToolbarItem(placement: .primaryAction) {
                     Button {
                         app.openQuickAdd()
@@ -185,6 +206,8 @@ struct SidebarView: View {
             }
         }
         .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
+        // Sidebar icons take the system accent unless told otherwise.
+        .listItemTint(Color.appAccent)
         .safeAreaInset(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
                 Button {

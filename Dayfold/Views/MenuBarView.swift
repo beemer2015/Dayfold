@@ -225,28 +225,48 @@ private struct MiniMonth: View {
     @Environment(PlannerStore.self) private var store
     @Binding var month: Date
     @Binding var selectedDay: Date
+    /// The panel shows one week until the month is asked for; the choice is remembered.
+    @AppStorage("menuBarShowsMonth") private var showsMonth = false
 
     var body: some View {
         let calendar = Calendar.current
         let monthStart = calendar.dateInterval(of: .month, for: month)?.start ?? month.startOfDay
-        let gridStart = monthStart.startOfWeek
-        let days = (0..<42).map { gridStart.addingDays($0) }
+        let gridStart = showsMonth ? monthStart.startOfWeek : selectedDay.startOfWeek
+        let rows = showsMonth ? 6 : 1
+        let days = (0..<(rows * 7)).map { gridStart.addingDays($0) }
+        let title = showsMonth ? month : selectedDay
 
         VStack(spacing: 3) {
             HStack(spacing: 4) {
-                Text(month.formatted(.dateTime.month(.wide).year()))
-                    .font(.subheadline.weight(.semibold))
+                Button {
+                    withAnimation(.smooth(duration: 0.25)) {
+                        showsMonth.toggle()
+                        month = selectedDay
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(title.formatted(.dateTime.month(.wide).year()))
+                            .font(.subheadline.weight(.semibold))
+                        Image(systemName: "chevron.down")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(showsMonth ? 180 : 0))
+                    }
                     .padding(.leading, 6)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(showsMonth ? "Show one week" : "Show the whole month")
                 Spacer()
                 Button { step(-1) } label: { Image(systemName: "chevron.left") }
-                    .help("Previous month")
+                    .help(showsMonth ? "Previous month" : "Previous week")
                 Button("Today") {
                     month = Date()
                     selectedDay = Date().startOfDay
                 }
                 .font(.caption)
                 Button { step(1) } label: { Image(systemName: "chevron.right") }
-                    .help("Next month")
+                    .help(showsMonth ? "Next month" : "Next week")
             }
             .buttonStyle(.borderless)
             .padding(.bottom, 2)
@@ -259,11 +279,12 @@ private struct MiniMonth: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            ForEach(0..<6, id: \.self) { row in
+            ForEach(0..<rows, id: \.self) { row in
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
                         let day = days[row * 7 + column]
-                        dayCell(day, inMonth: calendar.isDate(day, equalTo: monthStart, toGranularity: .month))
+                        // In the week strip every day is in view, so none is dimmed.
+                        dayCell(day, inMonth: !showsMonth || calendar.isDate(day, equalTo: monthStart, toGranularity: .month))
                     }
                 }
             }
@@ -283,13 +304,13 @@ private struct MiniMonth: View {
                     .monospacedDigit()
                     .foregroundStyle(textColor(day, inMonth: inMonth, isSelected: isSelected))
                 Circle()
-                    .fill(isBusy ? (isSelected ? Color.white : Color.accentColor) : Color.clear)
+                    .fill(isBusy ? (isSelected ? Color.white : Color.appAccent) : Color.clear)
                     .frame(width: 4, height: 4)
                     .opacity(inMonth ? 1 : 0.4)
             }
             .frame(maxWidth: .infinity, minHeight: 30)
             .background(
-                isSelected ? Color.accentColor : (day.isToday ? Color.accentColor.opacity(0.16) : Color.clear),
+                isSelected ? Color.appAccent : (day.isToday ? Color.appAccent.opacity(0.16) : Color.clear),
                 in: RoundedRectangle(cornerRadius: 7)
             )
             .contentShape(Rectangle())
@@ -301,12 +322,17 @@ private struct MiniMonth: View {
     private func textColor(_ day: Date, inMonth: Bool, isSelected: Bool) -> Color {
         if isSelected { return .white }
         if !inMonth { return Color.secondary.opacity(0.5) }
-        if day.isToday { return .accentColor }
+        if day.isToday { return .appAccent }
         return Calendar.current.isDateInWeekend(day) ? .secondary : .primary
     }
 
     private func step(_ direction: Int) {
-        month = Calendar.current.date(byAdding: .month, value: direction, to: month) ?? month
+        if showsMonth {
+            month = Calendar.current.date(byAdding: .month, value: direction, to: month) ?? month
+        } else {
+            selectedDay = selectedDay.addingDays(7 * direction)
+            month = selectedDay
+        }
     }
 }
 
@@ -331,7 +357,7 @@ private struct PanelEventRow: View {
                     .foregroundStyle(.secondary)
                     .frame(width: 58, alignment: .trailing)
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(store.calendar(event.calendarID)?.color ?? .accentColor)
+                    .fill(store.calendar(event.calendarID)?.color ?? .appAccent)
                     .frame(width: 3, height: 26)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(event.title.isEmpty ? "Untitled" : event.title)
@@ -349,7 +375,7 @@ private struct PanelEventRow: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(Color.accentColor, in: Capsule())
+                        .background(Color.appAccent, in: Capsule())
                 } else if isNext, let label = startsIn {
                     Text(label).font(.caption2.weight(.medium)).foregroundStyle(.tint)
                 }
@@ -386,7 +412,7 @@ private struct PanelTaskRow: View {
         HStack(spacing: 8) {
             CheckCircle(
                 isDone: task.isDone, progress: task.subtaskProgress,
-                color: store.folder(task.folderID)?.color ?? .accentColor, size: 16
+                color: store.folder(task.folderID)?.color ?? .appAccent, size: 16
             ) {
                 withAnimation(.snappy(duration: 0.3)) { store.toggleTask(task.id) }
             }

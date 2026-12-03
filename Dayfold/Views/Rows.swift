@@ -7,11 +7,12 @@ struct TaskRow: View {
     var showDue = true
     var showFolder = true
     var compact = false
+    @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
 
     var body: some View {
         let folder = store.folder(task.folderID)
         HStack(alignment: .top, spacing: 10) {
-            CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: folder?.color ?? .accentColor) {
+            CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: folder?.color ?? .appAccent) {
                 withAnimation(.snappy(duration: 0.3)) { store.toggleTask(task.id) }
             }
             .padding(.top, 1)
@@ -22,16 +23,23 @@ struct TaskRow: View {
                     .foregroundStyle(task.isDone ? .secondary : .primary)
                     .lineLimit(compact ? 2 : 3)
                     .fixedSize(horizontal: false, vertical: true)
-                chips(folder: folder)
+                // Compact rows keep to one line: the chips move out, and only the priority flag stays.
+                if density.showsDetails || compact { chips(folder: folder) }
             }
             Spacer(minLength: 4)
+            if !density.showsDetails, !compact, task.priority != .none {
+                Image(systemName: "flag.fill")
+                    .font(.caption2)
+                    .foregroundStyle(task.priority.color)
+                    .help("\(task.priority.label) priority")
+            }
             if showDue, !compact, let label = DayText.due(task) {
                 Text(label)
                     .font(.caption)
                     .foregroundStyle(isOverdue ? Color.red : Color.secondary)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, compact ? 6 : density.rowPadding)
         .padding(.horizontal, 10)
         .opacity(task.isDone ? 0.7 : 1)
         .rowHighlight(isSelected: app.selectedTaskID == task.id)
@@ -117,25 +125,36 @@ struct EventRow: View {
     @Environment(AppState.self) private var app
     let event: PlannerEvent
     var compact = false
+    @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
 
     var body: some View {
         let calendar = store.calendar(event.calendarID)
+        let oneLine = !density.showsDetails && !compact
         HStack(alignment: .top, spacing: 10) {
             RoundedRectangle(cornerRadius: 2)
-                .fill(calendar?.color ?? .accentColor)
+                .fill(calendar?.color ?? .appAccent)
                 .frame(width: 4)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(event.title.isEmpty ? "Untitled" : event.title)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+            if oneLine {
+                Text(event.title.isEmpty ? "Untitled" : event.title).lineLimit(1)
+                Spacer(minLength: 8)
                 Text(detail(calendar: calendar))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(compact ? 2 : 1)
+                    .lineLimit(1)
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(event.title.isEmpty ? "Untitled" : event.title)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(detail(calendar: calendar))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(compact ? 2 : 1)
+                }
+                Spacer(minLength: 0)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, compact ? 6 : density.rowPadding)
         .padding(.horizontal, 10)
         .fixedSize(horizontal: false, vertical: true)
         .rowHighlight()
@@ -198,6 +217,7 @@ struct TimelineEventRow: View {
     let now: Date
     /// True for the first event that hasn't started yet.
     let isNext: Bool
+    @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
 
     var body: some View {
         let calendar = store.calendar(event.calendarID)
@@ -209,7 +229,7 @@ struct TimelineEventRow: View {
                 Text(event.isAllDay ? "All day" : DayText.time(event.start))
                     .font(.callout.weight(.medium))
                     .monospacedDigit()
-                if !event.isAllDay {
+                if !event.isAllDay, density.showsDetails {
                     Text(DayText.duration(minutes: max(1, Int(event.end.timeIntervalSince(event.start) / 60))))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -218,7 +238,7 @@ struct TimelineEventRow: View {
             .frame(width: 70, alignment: .trailing)
 
             RoundedRectangle(cornerRadius: 2)
-                .fill(calendar?.color ?? .accentColor)
+                .fill(calendar?.color ?? .appAccent)
                 .frame(width: 4)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -232,19 +252,21 @@ struct TimelineEventRow: View {
                             .foregroundStyle(.white)
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(Color.accentColor, in: Capsule())
+                            .background(Color.appAccent, in: Capsule())
                     } else if isNext, let label = startsIn {
-                        Chip(text: label, systemImage: "clock", color: .accentColor)
+                        Chip(text: label, systemImage: "clock", color: .appAccent)
                     }
                 }
-                Text(detail(calendar: calendar))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                if density.showsDetails {
+                    Text(detail(calendar: calendar))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 7)
+        .padding(.vertical, density.rowPadding)
         .padding(.horizontal, 10)
         .fixedSize(horizontal: false, vertical: true)
         .opacity(isPast ? 0.5 : 1)

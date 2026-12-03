@@ -135,7 +135,7 @@ struct AssistantPanel: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isFocused ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(isFocused ? Color.appAccent : Color(nsColor: .separatorColor), lineWidth: 1)
         )
         .padding(12)
     }
@@ -162,7 +162,7 @@ struct AssistantMessageView: View {
                 .textSelection(.enabled)
                 .padding(.horizontal, 11)
                 .padding(.vertical, 7)
-                .background(Color.accentColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.appAccent.opacity(0.16), in: RoundedRectangle(cornerRadius: 12))
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .padding(.leading, 36)
         case .notice:

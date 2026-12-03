@@ -261,6 +261,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Dayfold;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Dayfold shows your Apple Calendar events and lets you add, move and edit them.";
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Dayfold asks the Notes app for your notes only when you choose Import from Apple Notes. Nothing in Notes is changed.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dayfold uses the microphone only while you record a voice note. Recordings and their transcripts stay on this Mac.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Dayfold shows your Apple Reminders as tasks and lets you add, complete and edit them.";
 				LD_RUNPATH_SEARCH_PATHS = (
@@ -292,6 +293,7 @@
 				INFOPLIST_KEY_CFBundleDisplayName = Dayfold;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
 				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Dayfold shows your Apple Calendar events and lets you add, move and edit them.";
+				INFOPLIST_KEY_NSAppleEventsUsageDescription = "Dayfold asks the Notes app for your notes only when you choose Import from Apple Notes. Nothing in Notes is changed.";
 				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dayfold uses the microphone only while you record a voice note. Recordings and their transcripts stay on this Mac.";
 				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Dayfold shows your Apple Reminders as tasks and lets you add, complete and edit them.";
 				LD_RUNPATH_SEARCH_PATHS = (

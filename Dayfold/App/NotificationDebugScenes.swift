@@ -29,7 +29,7 @@ struct NotificationDebugScenes: ViewModifier {
     }
 
     private func run() async {
-        guard let scene = Self.requested, scene.hasPrefix("notification") || scene == "settings-notifications" else { return }
+        guard let scene = Self.requested, scene.hasPrefix("notification") || scene.hasPrefix("settings-") else { return }
         guard !notifications.isLive else {
             print("Notification debug scenes only run with --demo; ignoring --scene \(scene).")
             return
@@ -70,6 +70,8 @@ struct NotificationDebugScenes: ViewModifier {
             // The real Settings window on its Notifications tab (see `SettingsTab.initial`).
             notifications.settings.isEnabled = true
             notifications.settings.dockBadge = true
+            openSettings()
+        case "settings-general", "settings-appearance", "settings-data":
             openSettings()
         default:
             break

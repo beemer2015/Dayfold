@@ -119,7 +119,7 @@ struct TaskDetailView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     CheckCircle(
                         isDone: draft.isDone, progress: draft.subtaskProgress,
-                        color: store.folder(draft.folderID)?.color ?? .accentColor, size: 20
+                        color: store.folder(draft.folderID)?.color ?? .appAccent, size: 20
                     ) {
                         draft.isDone.toggle()
                         draft.completedAt = draft.isDone ? Date() : nil
