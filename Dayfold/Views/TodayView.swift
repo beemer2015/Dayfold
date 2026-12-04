@@ -67,6 +67,7 @@ struct TodayView: View {
             .animation(.smooth(duration: 0.3), value: overdue)
             .animation(.smooth(duration: 0.3), value: events)
         }
+        .followsSelectedTask()
     }
 }
 

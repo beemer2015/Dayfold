@@ -184,14 +184,19 @@ final class PlannerStore {
     }
 
     private func showLocal() {
-        events = stash.events
+        let range = loadedRange ?? Self.window(around: Date())
+        loadedRange = range
+        events = Recurrence.expand(stash.events, in: range)
         tasks = stash.tasks
         folders = stash.folders
         calendars = stash.calendars
     }
 
+    /// Copies what is on screen into the set stored on this Mac. Events are left out: the stored set
+    /// keeps each repeating event once, while `events` holds a copy per occurrence, so the event
+    /// methods below write to the stored set themselves.
     private func syncStash() {
-        stash = Collections(events: events, tasks: tasks, folders: folders, calendars: calendars)
+        stash = Collections(events: stash.events, tasks: tasks, folders: folders, calendars: calendars)
     }
 
     private func startAppleSync() {
@@ -236,12 +241,12 @@ final class PlannerStore {
 
     /// Widens the loaded event window when the calendar moves near its edge.
     func ensureEventsLoaded(around date: Date) {
-        guard isApple, let range = loadedRange else { return }
+        guard let range = loadedRange else { return }
         guard date < range.start.addingDays(45) || date > range.end.addingDays(-45) else { return }
         let wanted = Self.window(around: date)
         let merged = DateInterval(start: min(range.start, wanted.start), end: max(range.end, wanted.end))
         loadedRange = merged
-        events = apple.events(in: merged)
+        events = isApple ? apple.events(in: merged) : Recurrence.expand(stash.events, in: merged)
     }
 
     private static func window(around date: Date) -> DateInterval {
@@ -354,13 +359,33 @@ final class PlannerStore {
     }
 
     func toggleTask(_ id: String, announce shouldAnnounce: Bool = true) {
-        guard var task = task(id) else { return }
+        guard let original = task(id) else { return }
+        var task = original
         task.isDone.toggle()
         task.completedAt = task.isDone ? Date() : nil
+        // A repeating task comes round again: the ticked one stays as a record of the day it was done,
+        // and a fresh copy takes its place. (Apple Reminders does this itself for its own reminders.)
+        var next: PlannerTask?
+        if task.isDone, !isApple, let rule = task.repeatRule, let due = task.due,
+           let date = Recurrence.next(after: due, rule: rule) {
+            var copy = original
+            copy.id = UUID().uuidString
+            copy.due = date
+            for index in copy.subtasks.indices { copy.subtasks[index].isDone = false }
+            next = copy
+            task.repeatRule = nil
+        }
         guard let saved = saveTask(task) else { return }
+        if let next { saveTask(next) }
         if saved.isDone, shouldAnnounce {
-            announce("Completed “\(saved.title)”", symbol: "checkmark.circle.fill") { [weak self] in
-                self?.toggleTask(saved.id, announce: false)
+            let message = next?.due.map { "Completed “\(saved.title)” · next \(DayText.relative($0).lowercased())" }
+                ?? "Completed “\(saved.title)”"
+            announce(message, symbol: "checkmark.circle.fill") { [weak self] in
+                guard let self else { return }
+                if let next { self.tasks.removeAll { $0.id == next.id } }
+                var restored = original
+                restored.id = saved.id
+                self.saveTask(restored)
             }
         }
     }
@@ -386,8 +411,10 @@ final class PlannerStore {
         return PlannerEvent(title: "", start: begin, end: begin.addingMinutes(minutes), calendarID: defaultCalendarID)
     }
 
+    /// - Parameter scope: For a repeating event, whether the change is for this occurrence alone or for
+    ///   it and every later one. Choosing a different repeat rule always applies from this occurrence on.
     @discardableResult
-    func saveEvent(_ event: PlannerEvent) -> PlannerEvent? {
+    func saveEvent(_ event: PlannerEvent, scope: EventScope = .thisOnly) -> PlannerEvent? {
         var saved = event
         if saved.isAllDay {
             saved.start = saved.start.startOfDay
@@ -396,33 +423,140 @@ final class PlannerStore {
             saved.end = saved.start.addingMinutes(15)
         }
         if isApple {
-            do { saved = try apple.save(saved) } catch {
+            do { saved = try apple.save(saved, scope: scope) } catch {
                 report(error)
                 return nil
             }
-        }
-        if let index = events.firstIndex(where: { $0.id == event.id }) {
-            events[index] = saved
+            if let index = events.firstIndex(where: { $0.id == event.id }) {
+                events[index] = saved
+            } else {
+                events.append(saved)
+            }
+            // The other occurrences of a repeating event arrive with the reload.
+            if saved.isRepeating || event.isRepeating { scheduleAppleReload() }
         } else {
-            events.append(saved)
+            saved = saveLocal(saved, scope: scope)
         }
         persist()
         return saved
     }
 
-    func deleteEvent(_ id: String) {
+    func deleteEvent(_ id: String, scope: EventScope = .thisOnly) {
         guard let event = event(id) else { return }
+        let message = event.isRepeating && scope == .future
+            ? "Deleted “\(event.title)” and its later repeats" : "Deleted “\(event.title)”"
         if isApple {
-            do { try apple.delete(event) } catch { return report(error) }
+            do { try apple.delete(event, scope: scope) } catch { return report(error) }
+            events.removeAll { $0.id == id }
+            if event.isRepeating, scope == .future { scheduleAppleReload() }
+            persist()
+            announce(message, symbol: "trash") { [weak self] in
+                var restored = event
+                restored.sourceID = nil
+                restored.occurrenceStart = nil
+                // Putting back one occurrence must not start a second series beside the first.
+                if scope == .thisOnly { restored.repeatRule = nil }
+                self?.saveEvent(restored)
+            }
+            return
         }
-        events.removeAll { $0.id == id }
+
+        // On this Mac: what is stored is either this very event, or the series it is an occurrence of.
+        let storedID = seriesIndex(of: event).map { stash.events[$0].id } ?? id
+        guard let before = stash.events.first(where: { $0.id == storedID }) else { return }
+        if let index = seriesIndex(of: event), let occurrence = event.occurrenceStart {
+            if scope == .thisOnly {
+                stash.events[index].skipped = (before.skipped ?? []) + [occurrence]
+            } else if abs(before.start.timeIntervalSince(occurrence)) < 1 {
+                stash.events.remove(at: index)
+            } else {
+                stash.events[index].repeatUntil = occurrence.addingTimeInterval(-1)
+            }
+        } else {
+            stash.events.removeAll { $0.id == id }
+        }
+        refreshLocalEvents()
         persist()
-        announce("Deleted “\(event.title)”", symbol: "trash") { [weak self] in
-            var restored = event
-            restored.sourceID = nil
-            restored.occurrenceStart = nil
-            self?.saveEvent(restored)
+        announce(message, symbol: "trash") { [weak self] in
+            guard let self else { return }
+            if let index = self.stash.events.firstIndex(where: { $0.id == before.id }) {
+                self.stash.events[index] = before
+            } else {
+                self.stash.events.append(before)
+            }
+            self.refreshLocalEvents()
+            self.persist()
         }
+    }
+
+    /// Where the series a shown occurrence belongs to sits in the stored set (This Mac only).
+    private func seriesIndex(of event: PlannerEvent) -> Int? {
+        guard let seriesID = event.sourceID, event.occurrenceStart != nil else { return nil }
+        return stash.events.firstIndex { $0.id == seriesID && $0.isRepeating }
+    }
+
+    /// Writes an event to the set stored on this Mac and returns it as it is now shown.
+    private func saveLocal(_ event: PlannerEvent, scope: EventScope) -> PlannerEvent {
+        var stored = event
+        stored.sourceID = nil
+        stored.occurrenceStart = nil
+        stored.skipped = nil
+        stored.repeatUntil = nil
+
+        if let index = seriesIndex(of: event), let occurrence = event.occurrenceStart {
+            let series = stash.events[index]
+            let isFirst = abs(series.start.timeIntervalSince(occurrence)) < 1
+            if scope == .future || event.repeatRule != series.repeatRule {
+                if isFirst {
+                    // From the first occurrence on is the whole series: change it in place.
+                    stored.id = series.id
+                    if stored.isRepeating {
+                        stored.repeatUntil = series.repeatUntil
+                        stored.skipped = series.skipped
+                    }
+                    stash.events[index] = stored
+                } else {
+                    // The series ends just before this occurrence and a new one carries on from it.
+                    stash.events[index].repeatUntil = occurrence.addingTimeInterval(-1)
+                    stored.id = UUID().uuidString
+                    if stored.isRepeating {
+                        stored.repeatUntil = series.repeatUntil
+                        stored.skipped = series.skipped?.filter { $0 > occurrence }
+                    }
+                    stash.events.append(stored)
+                }
+            } else {
+                // Saving without a change must not pull the occurrence out of its series.
+                if self.event(event.id) == event { return event }
+                // Just this one: it leaves the series and becomes an event of its own.
+                stash.events[index].skipped = (series.skipped ?? []) + [occurrence]
+                stored.id = UUID().uuidString
+                stored.repeatRule = nil
+                stash.events.append(stored)
+            }
+        } else if let index = stash.events.firstIndex(where: { $0.id == stored.id }) {
+            if stored.isRepeating {
+                stored.repeatUntil = stash.events[index].repeatUntil
+                stored.skipped = stash.events[index].skipped
+            }
+            stash.events[index] = stored
+        } else {
+            stash.events.append(stored)
+        }
+
+        // Make sure the window of occurrences on show reaches the event that was just saved.
+        if let range = loadedRange, !range.contains(stored.start) {
+            let wanted = Self.window(around: stored.start)
+            loadedRange = DateInterval(start: min(range.start, wanted.start), end: max(range.end, wanted.end))
+        }
+        refreshLocalEvents()
+        guard stored.isRepeating else { return stored }
+        let shownID = Recurrence.occurrenceID(series: stored.id, start: stored.start)
+        return events.first { $0.id == shownID } ?? stored
+    }
+
+    private func refreshLocalEvents() {
+        events = Recurrence.expand(stash.events, in: loadedRange ?? Self.window(around: Date()))
     }
 
     /// Moves a dragged item ("task:<id>" or "event:<id>") to another day, keeping its time of day.
@@ -440,6 +574,29 @@ final class PlannerStore {
             event.end = event.start.addingTimeInterval(length)
             saveEvent(event)
         }
+    }
+
+    /// Puts a dragged item at an exact time: a task becomes due then, an event starts then.
+    func schedule(payload: String, at date: Date) {
+        if payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) {
+            task.due = date
+            task.hasTime = true
+            saveTask(task)
+        } else if payload.hasPrefix("event:"), var event = event(String(payload.dropFirst(6))) {
+            let length = event.isAllDay ? 3600 : event.end.timeIntervalSince(event.start)
+            event.isAllDay = false
+            event.start = date
+            event.end = date.addingTimeInterval(length)
+            saveEvent(event)
+        }
+    }
+
+    /// Puts a dragged task on a day with no particular time.
+    func unschedule(payload: String, on day: Date) {
+        guard payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) else { return }
+        task.due = day.startOfDay
+        task.hasTime = false
+        saveTask(task)
     }
 
     private static func nextHalfHour(after date: Date = Date()) -> Date {
@@ -469,6 +626,7 @@ final class PlannerStore {
                 event.end = event.start.addingTimeInterval(86_399)
             }
             if let match = calendars.first(where: { $0.isWritable && matches($0.name) }) { event.calendarID = match.id }
+            event.repeatRule = entry.repeatRule
             return saveEvent(event).map { Created.event($0.id) }
 
         case .task:
@@ -476,6 +634,11 @@ final class PlannerStore {
             var task = PlannerTask(title: title, folderID: folderID ?? matched?.id ?? defaultFolderID)
             task.due = entry.start()
             task.hasTime = entry.day != nil && entry.minutes != nil
+            if let rule = entry.repeatRule {
+                // Something that repeats needs a day to repeat from.
+                task.repeatRule = rule
+                if task.due == nil { task.due = Date().startOfDay }
+            }
             task.priority = entry.priority
             task.tags = entry.tags.filter { $0.caseInsensitiveCompare(matched?.name ?? "") != .orderedSame }
             return saveTask(task).map { Created.task($0.id) }

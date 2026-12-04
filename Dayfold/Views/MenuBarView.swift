@@ -279,15 +279,18 @@ private struct MiniMonth: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            ForEach(0..<rows, id: \.self) { row in
-                HStack(spacing: 0) {
-                    ForEach(0..<7, id: \.self) { column in
-                        let day = days[row * 7 + column]
-                        // In the week strip every day is in view, so none is dimmed.
-                        dayCell(day, inMonth: !showsMonth || calendar.isDate(day, equalTo: monthStart, toGranularity: .month))
+            VStack(spacing: 3) {
+                ForEach(0..<rows, id: \.self) { row in
+                    HStack(spacing: 0) {
+                        ForEach(0..<7, id: \.self) { column in
+                            let day = days[row * 7 + column]
+                            // In the week strip every day is in view, so none is dimmed.
+                            dayCell(day, inMonth: !showsMonth || calendar.isDate(day, equalTo: monthStart, toGranularity: .month))
+                        }
                     }
                 }
             }
+            .periodNudge(gridStart, mode: showsMonth)
         }
     }
 
@@ -418,10 +421,8 @@ private struct PanelTaskRow: View {
             }
             Button(action: action) {
                 HStack(spacing: 6) {
-                    Text(task.title)
+                    StrikeText(text: task.title, isStruck: task.isDone)
                         .lineLimit(1)
-                        .strikethrough(task.isDone)
-                        .foregroundStyle(task.isDone ? .secondary : .primary)
                     if task.priority == .high, !task.isDone {
                         Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.red)
                     }

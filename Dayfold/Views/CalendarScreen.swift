@@ -22,14 +22,26 @@ struct CalendarScreen: View {
 
             Divider()
 
-            Group {
-                if app.calendarMode == .month {
-                    MonthGrid()
-                } else {
-                    TimeGrid(days: days)
+            HStack(spacing: 0) {
+                Group {
+                    if app.calendarMode == .month {
+                        MonthGrid()
+                    } else {
+                        TimeGrid(days: days)
+                    }
+                }
+                .periodNudge(period, mode: app.calendarMode)
+                .clipped()
+                .animation(.smooth(duration: 0.25), value: app.calendarMode)
+
+                if app.showCalendarTasks {
+                    Divider()
+                    CalendarTaskTray()
+                        .frame(width: 232)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
             }
-            .animation(.smooth(duration: 0.25), value: app.calendarMode)
+            .animation(.smooth(duration: 0.25), value: app.showCalendarTasks)
         }
     }
 
@@ -76,6 +88,14 @@ struct CalendarScreen: View {
         }
     }
 
+    /// The start of the stretch of days on show; the grid slides a little when it changes.
+    private var period: Date {
+        if app.calendarMode == .month {
+            return Calendar.current.dateInterval(of: .month, for: app.calendarDate)?.start ?? app.calendarDate.startOfDay
+        }
+        return days.first ?? app.calendarDate.startOfDay
+    }
+
     private var title: String {
         switch app.calendarMode {
         case .day:
@@ -91,6 +111,69 @@ struct CalendarScreen: View {
         }
     }
 
+}
+
+// MARK: - Unscheduled tasks
+
+/// Open tasks that have no time yet, beside the calendar. Drag one onto an hour to give it a time, or
+/// onto a day's heading (or a month cell) to give it just a day.
+struct CalendarTaskTray: View {
+    @Environment(PlannerStore.self) private var store
+
+    var body: some View {
+        let today = Date().startOfDay
+        let open = TaskGrouping.sorted(store.tasks.filter { !$0.isDone && !($0.hasTime && $0.due != nil) })
+        let overdue = open.filter { ($0.due ?? .distantFuture) < today }
+        let dueToday = open.filter { $0.due?.isSameDay(as: today) ?? false }
+        let undated = open.filter { $0.due == nil }
+
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Unscheduled").font(.headline)
+                    Text("Drag a task onto a time")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+
+                if overdue.isEmpty, dueToday.isEmpty, undated.isEmpty {
+                    Text("Nothing waiting for a time.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                }
+                group("Overdue", overdue, tint: .red)
+                group("Today", dueToday)
+                group("No date", undated)
+            }
+            .padding(.horizontal, 6)
+            .padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.primary.opacity(0.02))
+    }
+
+    @ViewBuilder
+    private func group(_ title: String, _ tasks: [PlannerTask], tint: Color = .secondary) -> some View {
+        if !tasks.isEmpty {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title.uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(tint)
+                    .padding(.horizontal, 10)
+                ForEach(tasks.prefix(25)) { task in
+                    TaskRow(task: task, showDue: false, showFolder: false, compact: true)
+                }
+                if tasks.count > 25 {
+                    Text("+\(tasks.count - 25) more in Tasks")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                }
+            }
+        }
+    }
 }
 
 // MARK: - Month

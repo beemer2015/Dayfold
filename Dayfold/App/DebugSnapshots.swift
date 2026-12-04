@@ -38,6 +38,8 @@ enum DebugScenes {
             await RichTextDebug.apply(scene: name, store: store, app: app)
         case "habits":
             app.selection = .habits
+        case "review":
+            app.selection = .review
         case "quick-add":
             app.openQuickAdd()
         case "quick-add-result":
@@ -97,6 +99,40 @@ enum DebugScenes {
             QuickCapturePanel.shared.show(prefill: "Call the bank tomorrow 3pm !high #admin")
         case "import-notes":
             app.selection = .notes
+        case "keys":
+            // Drives the task list from the keyboard: down three times, tick that task off, down once more.
+            app.selection = .today
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { break }
+            for code in [125, 125, 125, 49, 125] as [UInt16] {
+                if let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: "", charactersIgnoringModifiers: "",
+                    isARepeat: false, keyCode: code
+                ) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+                try? await Task.sleep(for: .milliseconds(250))
+            }
+            print("KEYS order=\(app.taskOrder.count) selected=\(app.selectedTaskID.flatMap { store.task($0)?.title } ?? "none")")
+            print("KEYS done=\(store.tasks.filter(\.isDone).map(\.title))")
+            fflush(stdout)
+        case "motion":
+            // Catches the animations part-way: a task being ticked off, then the calendar stepping on a week.
+            app.selection = .upcoming
+            app.upcomingAsBoard = true
+            try? await Task.sleep(for: .milliseconds(2400))
+            if let task = store.tasks(on: Date()).first(where: { !$0.isDone }) {
+                withAnimation(.snappy(duration: 0.3)) { store.toggleTask(task.id, announce: false) }
+            }
+        case "motion-calendar":
+            app.selection = .calendar
+            app.calendarMode = .week
+            try? await Task.sleep(for: .milliseconds(2400))
+            app.stepCalendar(1)
+        case "repeat-editor":
+            app.selection = .calendar
+            app.editingEvent = store.events.first { $0.isRepeating }
         case "event-editor":
             app.editingEvent = store.events(on: Date()).first { !$0.isAllDay }
         default:

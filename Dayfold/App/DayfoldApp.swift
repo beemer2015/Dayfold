@@ -105,6 +105,7 @@ struct DayfoldApp: App {
                 Button("Tasks") { app.selection = .tasks }.keyboardShortcut("4", modifiers: .command)
                 Button("Habits") { app.selection = .habits }.keyboardShortcut("5", modifiers: .command)
                 Button("Notes") { app.selection = .notes }.keyboardShortcut("6", modifiers: .command)
+                Button("Review") { app.selection = .review }.keyboardShortcut("7", modifiers: .command)
                 Divider()
                 Button("Assistant") { app.showAssistant.toggle() }
                     .keyboardShortcut("a", modifiers: [.command, .shift])

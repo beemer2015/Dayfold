@@ -45,6 +45,8 @@ struct PlannerTask: Identifiable, Codable, Hashable {
     var folderID: String
     var tags: [String] = []
     var subtasks: [Subtask] = []
+    /// How often the task comes round again once ticked off. nil for a one-off; needs a due date.
+    var repeatRule: RepeatRule?
 
     /// Fraction of subtasks ticked off, or nil when there are none.
     var subtaskProgress: Double? {
@@ -81,8 +83,18 @@ struct PlannerEvent: Identifiable, Codable, Hashable {
     var location = ""
     var notes = ""
     /// EventKit identifier and the occurrence it was read from (Apple mode only).
+    /// For one occurrence of a repeating event: the series it belongs to and when this occurrence was
+    /// due to start. In Apple mode `sourceID` is the EventKit identifier.
     var sourceID: String?
     var occurrenceStart: Date?
+    /// How often the event repeats. nil for a one-off.
+    var repeatRule: RepeatRule?
+    /// The last moment an occurrence may begin, for a series that was cut short (This Mac only).
+    var repeatUntil: Date?
+    /// Occurrences removed or moved out of the series (This Mac only).
+    var skipped: [Date]?
+
+    var isRepeating: Bool { repeatRule != nil }
 }
 
 struct Note: Identifiable, Codable, Hashable {

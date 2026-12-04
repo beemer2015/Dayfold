@@ -14,6 +14,7 @@ struct RootView: View {
                 // Screens cross-fade instead of snapping when you move around the sidebar.
                 .animation(.smooth(duration: 0.22), value: app.selection)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onPreferenceChange(TaskOrderKey.self) { app.taskOrder = $0 }
                 .background(Color(nsColor: .windowBackgroundColor))
                 .navigationTitle("")
                 .toolbar {
@@ -36,6 +37,12 @@ struct RootView: View {
                         .pickerStyle(.segmented)
                         .labelsHidden()
                         .help("Day, 3 days, week or month")
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        Toggle(isOn: $app.showCalendarTasks) {
+                            Label("Unscheduled Tasks", systemImage: "checklist")
+                        }
+                        .help("Show tasks to drag onto the calendar")
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
@@ -97,7 +104,10 @@ struct RootView: View {
             app.selectedTaskID = nil
             store.deleteTask(id)
         }
-        .onAppear { applyAppearance() }
+        .onAppear {
+            applyAppearance()
+            TaskKeyboard.shared.start(app: app, store: store)
+        }
         .onChange(of: appearance) { applyAppearance() }
         .sheet(item: $app.editingEvent) { event in
             EventEditor(event: event)
@@ -126,6 +136,7 @@ struct RootView: View {
         case .label(let tag): TasksView(filter: .label(tag)).id(tag)
         case .habits: HabitsView()
         case .notes: NotesView()
+        case .review: ReviewView()
         }
     }
 
@@ -180,6 +191,7 @@ struct SidebarView: View {
                     .tag(SidebarItem.tasks)
                 Label("Habits", systemImage: "flame").tag(SidebarItem.habits)
                 Label("Notes", systemImage: "note.text").tag(SidebarItem.notes)
+                Label("Review", systemImage: "chart.bar").tag(SidebarItem.review)
             }
             Section("Folders") {
                 ForEach(store.folders) { folder in

@@ -26,6 +26,8 @@ struct ParsedEntry: Equatable {
     var duration: Int?
     var tags: [String] = []
     var priority: Priority = .none
+    /// "every week", "daily" and the like.
+    var repeatRule: RepeatRule?
 
     func start(calendar: Calendar = .current) -> Date? {
         guard let day else { return nil }
@@ -38,7 +40,7 @@ struct ParsedEntry: Equatable {
 ///
 /// Understands: `#tags`, `!low` / `!med` / `!high` (or `!`, `!!`, `!!!`), `for 1h30m`, `today`,
 /// `tomorrow`, `tonight`, weekday names, `next fri`, `next week`, `in 3 days`, `12 dec`, `dec 12`,
-/// `2026-12-25`, clock times (`9:30`, `3pm`, `at 5`, `noon`) and ranges (`9-10am`, `14:00-15:30`).
+/// `2026-12-25`, repeats (`daily`, `every week`, `every 2 weeks`, `every fri`), clock times (`9:30`, `3pm`, `at 5`, `noon`) and ranges (`9-10am`, `14:00-15:30`).
 /// A leading `task:`, `event:` or `note:` forces the kind.
 struct QuickParser {
     var calendar: Calendar = .current
@@ -93,6 +95,39 @@ struct QuickParser {
                 entry.priority = priority
                 used[i] = true
                 continue
+            }
+
+            // daily / every week / every 2 weeks / every other week / every fri
+            if entry.repeatRule == nil {
+                // A bare "weekly" only counts at the end, so "Send weekly report" keeps its title.
+                let closes = tokens[(i + 1)...].allSatisfy { $0.hasPrefix("#") || $0.hasPrefix("!") }
+                if closes, let rule = Self.repeatWord(word) {
+                    entry.repeatRule = rule
+                    used[i] = true
+                    continue
+                }
+                if word == "every", let next {
+                    if let rule = Self.repeatUnit(next) {
+                        entry.repeatRule = rule
+                        used[i] = true
+                        used[i + 1] = true
+                        continue
+                    }
+                    if ["2", "two", "other"].contains(next), i + 2 < tokens.count, ["week", "weeks"].contains(lower[i + 2]) {
+                        entry.repeatRule = .biweekly
+                        used[i] = true
+                        used[i + 1] = true
+                        used[i + 2] = true
+                        continue
+                    }
+                    if let weekday = Self.weekday(next) {
+                        entry.repeatRule = .weekly
+                        entry.day = upcoming(weekday, from: today)
+                        used[i] = true
+                        used[i + 1] = true
+                        continue
+                    }
+                }
             }
 
             // for 1h30m / for 45 min
@@ -296,6 +331,30 @@ struct QuickParser {
     }
 
     // MARK: Token tables
+
+    static func repeatWord(_ word: String) -> RepeatRule? {
+        switch word {
+        case "daily": .daily
+        case "weekly": .weekly
+        case "fortnightly", "biweekly": .biweekly
+        case "monthly": .monthly
+        case "yearly", "annually": .yearly
+        default: nil
+        }
+    }
+
+    /// The word after "every".
+    static func repeatUnit(_ word: String) -> RepeatRule? {
+        switch word {
+        case "day": .daily
+        case "weekday": .weekdays
+        case "week": .weekly
+        case "fortnight": .biweekly
+        case "month": .monthly
+        case "year": .yearly
+        default: nil
+        }
+    }
 
     static func priority(_ word: String) -> Priority? {
         switch word {

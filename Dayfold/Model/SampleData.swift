@@ -26,7 +26,7 @@ enum SampleData {
             PlannerEvent(title: "Lunch with Maya", start: at(0, 13), end: at(0, 14), calendarID: personal.id, location: "Café Luna"),
             PlannerEvent(title: "Focus: quarterly plan", start: at(0, 15), end: at(0, 16, 30), calendarID: work.id),
             PlannerEvent(title: "Sprint planning", start: at(1, 10), end: at(1, 11, 30), calendarID: work.id),
-            PlannerEvent(title: "Yoga", start: at(1, 18), end: at(1, 19), calendarID: personal.id),
+            PlannerEvent(title: "Yoga", start: at(1, 18), end: at(1, 19), calendarID: personal.id, repeatRule: .weekly),
             PlannerEvent(title: "Mum's birthday", start: day(2), end: day(2).addingTimeInterval(86_399), isAllDay: true, calendarID: family.id),
             PlannerEvent(title: "1:1 with Priya", start: at(2, 14), end: at(2, 14, 30), calendarID: work.id),
             PlannerEvent(title: "Dinner at Nonna's", start: at(2, 19), end: at(2, 21), calendarID: family.id),
@@ -53,9 +53,19 @@ enum SampleData {
             PlannerTask(title: "Pick up dry cleaning", due: day(1), folderID: errands.id),
             PlannerTask(title: "Wrap Mum's present", due: day(2), folderID: home.id, tags: ["family"]),
             PlannerTask(title: "Write release notes", due: day(3), priority: .low, folderID: workList.id),
-            PlannerTask(title: "Plan weekend hike", due: day(5), folderID: inbox.id),
+            PlannerTask(title: "Plan weekend hike", due: day(5), folderID: inbox.id, repeatRule: .weekly),
             PlannerTask(title: "Renew passport", due: day(21), folderID: errands.id, tags: ["admin"]),
             PlannerTask(title: "Read “Four Thousand Weeks”", folderID: inbox.id),
+            // Things already done over the past week, so the Review screen has something to show.
+            PlannerTask(title: "Book dentist appointment", due: day(-1), isDone: true, completedAt: at(-1, 10), folderID: home.id),
+            PlannerTask(title: "Send meeting notes", due: day(-1), isDone: true, completedAt: at(-1, 16), folderID: workList.id),
+            PlannerTask(title: "Order printer ink", due: day(-2), isDone: true, completedAt: at(-2, 12), folderID: errands.id),
+            PlannerTask(title: "Review pull requests", due: day(-2), isDone: true, completedAt: at(-2, 15), folderID: workList.id),
+            PlannerTask(title: "Call the plumber", due: day(-2), isDone: true, completedAt: at(-2, 18), folderID: home.id),
+            PlannerTask(title: "Update team wiki", due: day(-3), isDone: true, completedAt: at(-3, 11), folderID: workList.id),
+            PlannerTask(title: "Return library books", due: day(-4), isDone: true, completedAt: at(-4, 17), folderID: errands.id),
+            PlannerTask(title: "Tidy the garage", due: day(-8), isDone: true, completedAt: at(-8, 14), folderID: home.id),
+            PlannerTask(title: "File expenses", due: day(-9), isDone: true, completedAt: at(-9, 9), folderID: workList.id),
         ]
 
         var notes = [

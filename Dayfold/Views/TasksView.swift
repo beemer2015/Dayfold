@@ -74,6 +74,7 @@ struct TasksView: View {
             // Tasks glide between groups when their date or state changes.
             .animation(.smooth(duration: 0.3), value: groups)
         }
+        .followsSelectedTask()
     }
 
     private func completed(_ group: TaskGrouping.Group) -> some View {
@@ -121,8 +122,9 @@ struct TaskDetailView: View {
                         isDone: draft.isDone, progress: draft.subtaskProgress,
                         color: store.folder(draft.folderID)?.color ?? .appAccent, size: 20
                     ) {
-                        draft.isDone.toggle()
-                        draft.completedAt = draft.isDone ? Date() : nil
+                        // Through the store, so a repeating task comes round again.
+                        commit()
+                        store.toggleTask(draft.id, announce: false)
                     }
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
                     TextField("Title", text: $draft.title, prompt: Text("Title"), axis: .vertical)
@@ -144,6 +146,14 @@ struct TaskDetailView: View {
                         displayedComponents: draft.hasTime ? [.date, .hourAndMinute] : [.date]
                     )
                     Toggle("Include a time", isOn: hasTimeBinding)
+                    Picker("Repeat", selection: $draft.repeatRule) {
+                        Text("Never").tag(RepeatRule?.none)
+                        Divider()
+                        ForEach(RepeatRule.choices) { Text($0.label).tag(RepeatRule?.some($0)) }
+                        if draft.repeatRule == .custom {
+                            Text("Custom (set in Reminders)").tag(RepeatRule?.some(.custom))
+                        }
+                    }
                 }
             }
 
@@ -207,6 +217,12 @@ struct TaskDetailView: View {
                     app.selectedTaskID = nil
                     store.deleteTask(id)
                 }
+            } footer: {
+                Text("↑ ↓ move between tasks · Space ticks off · Esc closes")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .padding(.top, 6)
             }
         }
         .formStyle(.grouped)
@@ -245,7 +261,10 @@ struct TaskDetailView: View {
             get: { draft.due != nil },
             set: { isOn in
                 draft.due = isOn ? Date().startOfDay : nil
-                if !isOn { draft.hasTime = false }
+                if !isOn {
+                    draft.hasTime = false
+                    draft.repeatRule = nil
+                }
             }
         )
     }

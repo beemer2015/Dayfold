@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 
 enum SidebarItem: Hashable {
-    case today, upcoming, calendar, tasks, habits, notes
+    case today, upcoming, calendar, tasks, habits, notes, review
     case folder(String)
     /// Tasks carrying a tag.
     case label(String)
@@ -29,6 +29,16 @@ final class AppState {
     var showAssistant = false {
         didSet { if showAssistant { selectedTaskID = nil } }
     }
+    /// The task rows on screen, top to bottom, for the arrow keys (see `TaskKeyboard`).
+    @ObservationIgnored var taskOrder: [String] = []
+    /// Counts selections made with the arrow keys, so lists can scroll the chosen row into view.
+    private(set) var keyboardMoves = 0
+
+    func selectTaskFromKeyboard(_ id: String) {
+        selectedTaskID = id
+        keyboardMoves += 1
+    }
+
     @ObservationIgnored let assistant = AssistantController()
     var selectedNoteID: UUID?
     var editingEvent: PlannerEvent?
@@ -39,6 +49,10 @@ final class AppState {
     var calendarDate = Date()
     var calendarMode: CalendarMode = AppState.saved("calendarMode").flatMap(CalendarMode.init(rawValue:)) ?? .week {
         didSet { AppState.save(calendarMode.rawValue, "calendarMode") }
+    }
+    /// The strip of unscheduled tasks beside the calendar, for dragging onto a time.
+    var showCalendarTasks: Bool = AppState.saved("calendarTasks") != "hidden" {
+        didSet { AppState.save(showCalendarTasks ? "shown" : "hidden", "calendarTasks") }
     }
     var upcomingAsBoard: Bool = AppState.saved("upcomingLayout") != "list" {
         didSet { AppState.save(upcomingAsBoard ? "board" : "list", "upcomingLayout") }

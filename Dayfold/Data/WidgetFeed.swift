@@ -35,16 +35,19 @@ final class WidgetFeed {
     private var store: PlannerStore?
     /// Where the snapshot goes. Demo runs write a separate file and leave the real widgets alone.
     private var fileURL = WidgetSnapshot.fileURL
+    private var requestsURL = WidgetToggle.fileURL
     private var reloadsWidgets = true
     private var lastWritten: WidgetSnapshot?
     private var pending: Task<Void, Never>?
     private var observers: [NSObjectProtocol] = []
+    private var folderWatch: DispatchSourceFileSystemObject?
 
     func start(store: PlannerStore, isDemo: Bool = false) {
         guard self.store == nil else { return }
         self.store = store
         if isDemo {
             fileURL = WidgetSnapshot.folder.appendingPathComponent("demo.json")
+            requestsURL = WidgetSnapshot.folder.appendingPathComponent("demo-pending.json")
             reloadsWidgets = false
         }
         // A new day, or a change of accent colour, also changes what the widgets should show.
@@ -54,7 +57,42 @@ final class WidgetFeed {
             })
         }
         watch()
+        watchFolder()
         schedule()
+    }
+
+    /// Notices when a widget leaves a request (a task ticked off there) in the shared folder.
+    private func watchFolder() {
+        let folder = WidgetSnapshot.folder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let descriptor = open(folder.path, O_EVTONLY)
+        guard descriptor >= 0 else { return }
+        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: descriptor, eventMask: .write, queue: .main)
+        source.setEventHandler {
+            MainActor.assumeIsolated { WidgetFeed.shared.applyRequests() }
+        }
+        source.setCancelHandler { close(descriptor) }
+        source.resume()
+        folderWatch = source
+    }
+
+    /// Carries out what was ticked off in a widget, then puts the widgets back in step with the planner.
+    private func applyRequests() {
+        guard let store else { return }
+        let requests = WidgetToggle.pending(at: requestsURL)
+        // Tasks from Apple Reminders arrive a moment after launch; wait for them rather than lose the request.
+        guard !requests.isEmpty, !store.tasks.isEmpty else { return }
+        WidgetToggle.clear(at: requestsURL)
+        Self.apply(requests, to: store)
+        lastWritten = nil
+        schedule()
+    }
+
+    static func apply(_ requests: [WidgetToggle], to store: PlannerStore) {
+        for request in requests {
+            guard let task = store.task(request.taskID), task.isDone != request.isDone else { continue }
+            store.toggleTask(request.taskID, announce: false)
+        }
     }
 
     /// Re-arms itself each time anything the snapshot is built from changes.
@@ -86,6 +124,7 @@ final class WidgetFeed {
 
     private func write() {
         guard let store else { return }
+        applyRequests()
         let snapshot = WidgetSnapshot.make(from: store)
         guard snapshot != lastWritten else { return }
         do {

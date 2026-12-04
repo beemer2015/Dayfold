@@ -108,6 +108,9 @@ private struct HabitRow: View {
                 Label(streak == 1 ? "1 day streak" : "\(streak) day streak", systemImage: "flame.fill")
                     .font(.caption)
                     .foregroundStyle(streak > 0 ? Color.orange : Color.secondary)
+                    // The flame jumps and the number rolls when the streak grows.
+                    .symbolEffect(.bounce, value: streak)
+                    .contentTransition(.numericText(value: Double(streak)))
             }
             Spacer(minLength: 12)
             ForEach(week, id: \.self) { day in

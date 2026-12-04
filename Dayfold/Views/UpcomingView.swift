@@ -55,6 +55,7 @@ struct UpcomingView: View {
                     .frame(maxWidth: 860, alignment: .leading)
                     .frame(maxWidth: .infinity)
                 }
+                .followsSelectedTask()
             }
         }
         .animation(.smooth(duration: 0.25), value: app.upcomingAsBoard)
@@ -109,6 +110,7 @@ private struct BoardColumn: View {
                 }
             }
             .scrollIndicators(.never)
+            .followsSelectedTask()
 
             QuickEntryField(placeholder: "Add…", defaultDay: day)
         }

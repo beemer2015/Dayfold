@@ -1,5 +1,31 @@
+import AppIntents
 import SwiftUI
 import WidgetKit
+
+/// Ticks a task off from the widget. The widget shows it done straight away; the app, which owns the
+/// planner, picks the request up from the shared folder and makes it so.
+struct ToggleTaskIntent: AppIntent {
+    static let title: LocalizedStringResource = "Tick Off Task"
+    static let isDiscoverable = false
+
+    @Parameter(title: "Task") var taskID: String
+    @Parameter(title: "Done") var isDone: Bool
+
+    init() {}
+
+    init(taskID: String, isDone: Bool) {
+        self.taskID = taskID
+        self.isDone = isDone
+    }
+
+    func perform() async throws -> some IntentResult {
+        if var snapshot = WidgetSnapshot.load(), snapshot.setDone(isDone, taskID: taskID) {
+            try? snapshot.write()
+        }
+        try? WidgetToggle.queue(WidgetToggle(taskID: taskID, isDone: isDone))
+        return .result()
+    }
+}
 
 struct TodayEntry: TimelineEntry {
     let date: Date
@@ -155,7 +181,11 @@ struct TodayWidgetView: View {
                 }
                 ForEach(open.prefix(taskLimit)) { task in
                     HStack(spacing: 7) {
-                        Image(systemName: "circle").font(.caption).foregroundStyle(Color(widgetHex: task.colorHex))
+                        Button(intent: ToggleTaskIntent(taskID: task.id, isDone: true)) {
+                            Image(systemName: "circle").font(.callout).foregroundStyle(Color(widgetHex: task.colorHex))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Mark \(task.title) as done")
                         Text(task.title).font(.callout).lineLimit(1)
                         if task.isImportant { Image(systemName: "flag.fill").font(.caption2).foregroundStyle(.red) }
                         if task.isOverdue { Text("Overdue").font(.caption2).foregroundStyle(.red) }

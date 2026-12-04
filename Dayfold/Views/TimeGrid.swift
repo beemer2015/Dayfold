@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The hour-by-hour grid behind the Day, 3 Days and Week views.
 struct TimeGrid: View {
@@ -48,6 +49,7 @@ struct TimeGrid: View {
                         .background(day.isToday ? Color.appAccent : Color.clear, in: Circle())
                 }
                 .frame(width: columnWidth)
+                .modifier(DayDrop(day: day))
             }
         }
         .padding(.vertical, 8)
@@ -67,7 +69,9 @@ struct TimeGrid: View {
                     .frame(width: gutter - 8, alignment: .trailing)
                     .padding(.trailing, 8)
                 ForEach(days, id: \.self) { day in
-                    AllDayCell(day: day).frame(width: columnWidth, alignment: .topLeading)
+                    AllDayCell(day: day)
+                        .frame(width: columnWidth, alignment: .topLeading)
+                        .modifier(DayDrop(day: day))
                 }
             }
             .padding(.bottom, 6)
@@ -91,6 +95,68 @@ struct TimeGrid: View {
     private func label(for hour: Int) -> String {
         guard hour > 0, let date = Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: Date()) else { return "" }
         return date.formatted(.dateTime.hour())
+    }
+}
+
+/// Dropping a task on a day's heading or its all-day strip gives it that day, with no time.
+private struct DayDrop: ViewModifier {
+    @Environment(PlannerStore.self) private var store
+    let day: Date
+    @State private var isTargeted = false
+
+    func body(content: Content) -> some View {
+        content
+            .frame(minHeight: 22, alignment: .top)
+            .background(Color.appAccent.opacity(isTargeted ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 6))
+            .contentShape(Rectangle())
+            .dropDestination(for: String.self) { payloads, _ in
+                let tasks = payloads.filter { $0.hasPrefix("task:") }
+                tasks.forEach { store.unschedule(payload: $0, on: day) }
+                return !tasks.isEmpty
+            } isTargeted: { isTargeted = $0 }
+    }
+}
+
+/// Follows a task or event dragged over a day column, and gives it the time it is dropped on.
+private struct TimeDrop: DropDelegate {
+    let day: Date
+    let hourHeight: CGFloat
+    let store: PlannerStore
+    @Binding var hover: Date?
+
+    /// The time under the pointer, to the nearest quarter of an hour.
+    static func time(atY y: CGFloat, on day: Date, hourHeight: CGFloat) -> Date {
+        let minutes = Int((y / hourHeight * 4).rounded()) * 15
+        return day.startOfDay.addingMinutes(min(max(0, minutes), 24 * 60 - 15))
+    }
+
+    private func time(_ info: DropInfo) -> Date {
+        Self.time(atY: info.location.y, on: day, hourHeight: hourHeight)
+    }
+
+    func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.text]) }
+
+    func dropEntered(info: DropInfo) { hover = time(info) }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        let date = time(info)
+        if hover != date { hover = date }
+        return DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) { hover = nil }
+
+    func performDrop(info: DropInfo) -> Bool {
+        let date = time(info)
+        hover = nil
+        let providers = info.itemProviders(for: [.text])
+        for provider in providers {
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                guard let payload = object as? String else { return }
+                Task { @MainActor in store.schedule(payload: payload, at: date) }
+            }
+        }
+        return !providers.isEmpty
     }
 }
 
@@ -130,6 +196,7 @@ private struct AllDayCell: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .onTapGesture { app.selectedTaskID = task.id }
+                .draggable("task:\(task.id)")
             }
             if tasks.count > 3 {
                 Text("+\(tasks.count - 3) more").font(.caption2).foregroundStyle(.secondary).padding(.leading, 4)
@@ -147,6 +214,8 @@ private struct DayColumn: View {
     let hourHeight: CGFloat
     let width: CGFloat
     @State private var isDragging = false
+    /// The time a dragged task would land on, while it hovers over this column.
+    @State private var dropTime: Date?
 
     var body: some View {
         let dayStart = day.startOfDay
@@ -198,6 +267,21 @@ private struct DayColumn: View {
                 }
             }
 
+            if let dropTime {
+                HStack(spacing: 4) {
+                    Text(DayText.time(dropTime))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 1)
+                        .background(Color.appAccent, in: Capsule())
+                    Rectangle().fill(Color.appAccent).frame(height: 2)
+                }
+                .frame(width: width - 4, height: 16)
+                .offset(x: 2, y: y(dropTime, from: dayStart) - 8)
+                .allowsHitTesting(false)
+            }
+
             if day.isToday {
                 TimelineView(.periodic(from: .now, by: 60)) { timeline in
                     HStack(spacing: 0) {
@@ -211,6 +295,7 @@ private struct DayColumn: View {
         }
         .frame(width: width, height: hourHeight * 24, alignment: .topLeading)
         .zIndex(isDragging ? 1 : 0)
+        .onDrop(of: [.text], delegate: TimeDrop(day: day, hourHeight: hourHeight, store: store, hover: $dropTime))
     }
 
     private func y(_ date: Date, from dayStart: Date) -> CGFloat {

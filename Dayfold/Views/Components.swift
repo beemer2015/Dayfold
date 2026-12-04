@@ -133,7 +133,11 @@ struct ScreenHeader<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.largeTitle.weight(.bold))
                 if let subtitle {
-                    Text(subtitle).font(.title3).foregroundStyle(.secondary)
+                    Text(subtitle)
+                        .font(.title3)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(.snappy(duration: 0.3), value: subtitle)
                 }
             }
             Spacer()
@@ -159,7 +163,11 @@ struct PlannerSection<Content: View>: View {
             HStack(spacing: 6) {
                 Text(title).font(.headline).foregroundStyle(tint)
                 if let count {
-                    Text("\(count)").font(.subheadline).foregroundStyle(.secondary)
+                    Text("\(count)")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(value: Double(count)))
+                        .animation(.snappy(duration: 0.3), value: count)
                 }
             }
             VStack(alignment: .leading, spacing: 2) { content }
@@ -265,6 +273,9 @@ struct ParsePreview: View {
             }
             if let duration = entry.duration, entry.kind == .event {
                 Chip(text: DayText.duration(minutes: duration), systemImage: "hourglass", color: .primary)
+            }
+            if let rule = entry.repeatRule, entry.kind != .note {
+                Chip(text: rule.label, systemImage: "repeat", color: .primary)
             }
             if entry.priority != .none, entry.kind == .task {
                 Chip(text: entry.priority.label, systemImage: "flag.fill", color: entry.priority.color)

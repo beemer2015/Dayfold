@@ -18,15 +18,19 @@ struct TaskRow: View {
             .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text(task.title)
-                    .strikethrough(task.isDone)
-                    .foregroundStyle(task.isDone ? .secondary : .primary)
+                StrikeText(text: task.title, isStruck: task.isDone)
                     .lineLimit(compact ? 2 : 3)
                     .fixedSize(horizontal: false, vertical: true)
                 // Compact rows keep to one line: the chips move out, and only the priority flag stays.
                 if density.showsDetails || compact { chips(folder: folder) }
             }
             Spacer(minLength: 4)
+            if !density.showsDetails, !compact, task.repeatRule != nil {
+                Image(systemName: "repeat")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .help(task.repeatRule?.label ?? "")
+            }
             if !density.showsDetails, !compact, task.priority != .none {
                 Image(systemName: "flag.fill")
                     .font(.caption2)
@@ -46,6 +50,8 @@ struct TaskRow: View {
         .onTapGesture { app.selectedTaskID = app.selectedTaskID == task.id ? nil : task.id }
         .draggable("task:\(task.id)")
         .contextMenu { menu }
+        .id(task.id)
+        .preference(key: TaskOrderKey.self, value: [task.id])
     }
 
     private var isOverdue: Bool {
@@ -57,13 +63,17 @@ struct TaskRow: View {
     private func chips(folder: Folder?) -> some View {
         let hasSubtasks = !task.subtasks.isEmpty
         let timeOnly = compact && task.hasTime && task.due != nil
-        if task.priority != .none || hasSubtasks || !task.tags.isEmpty || (showFolder && folder != nil) || timeOnly {
+        if task.priority != .none || hasSubtasks || !task.tags.isEmpty || (showFolder && folder != nil) || timeOnly
+            || task.repeatRule != nil {
             FlowLayout(spacing: 5) {
                 if timeOnly, let due = task.due {
                     Chip(text: DayText.time(due), systemImage: "clock")
                 }
                 if task.priority != .none {
                     Chip(text: task.priority.label, systemImage: "flag.fill", color: task.priority.color)
+                }
+                if let rule = task.repeatRule {
+                    Chip(text: rule.shortLabel, systemImage: "repeat")
                 }
                 if hasSubtasks {
                     Chip(text: "\(task.subtasks.filter(\.isDone).count)/\(task.subtasks.count)", systemImage: "checklist")
@@ -175,6 +185,7 @@ struct EventRow: View {
         var parts = [event.isAllDay ? "All day" : DayText.timeRange(event.start, event.end)]
         if !compact, let calendar { parts.append(calendar.name) }
         if !event.location.isEmpty { parts.append(event.location) }
+        if !compact, let rule = event.repeatRule { parts.append(rule.label) }
         return parts.joined(separator: " · ")
     }
 }
@@ -195,7 +206,10 @@ struct HabitChip: View {
                 Text(habit.name)
                 let streak = habit.streak()
                 if streak > 1 {
-                    Text("\(streak)").font(.caption.weight(.semibold)).opacity(0.8)
+                    Text("\(streak)")
+                        .font(.caption.weight(.semibold))
+                        .opacity(0.8)
+                        .contentTransition(.numericText(value: Double(streak)))
                 }
             }
             .font(.callout)
@@ -296,6 +310,7 @@ struct TimelineEventRow: View {
         if !event.isAllDay { parts.append("until \(DayText.time(event.end))") }
         if let calendar { parts.append(calendar.name) }
         if !event.location.isEmpty { parts.append(event.location) }
+        if let rule = event.repeatRule { parts.append(rule.label) }
         return parts.joined(separator: " · ")
     }
 }

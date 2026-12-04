@@ -163,7 +163,9 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(store.notes, backup.notes)
         XCTAssertEqual(store.habits, backup.habits)
         XCTAssertEqual(store.tasks, backup.local.tasks)
-        XCTAssertEqual(store.events, backup.local.events)
+        // What is stored keeps a repeating event once; what is shown has a copy per occurrence.
+        XCTAssertEqual(store.savedState.local.events, backup.local.events)
+        XCTAssertEqual(Set(store.events.map(\.title)), Set(backup.local.events.map(\.title)))
         XCTAssertEqual(store.mode, .local)
         XCTAssertEqual(store.savedState.local.tasks, backup.local.tasks)
     }
