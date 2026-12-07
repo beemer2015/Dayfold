@@ -7,6 +7,7 @@ struct DayfoldApp: App {
     @State private var app: AppState
     @State private var voice: VoiceNotes
     @State private var notifications: NotificationCoordinator
+    @State private var focus: FocusTimer
 
     init() {
         // Closing the planner window leaves the app running in the menu bar. Without this, macOS
@@ -60,6 +61,12 @@ struct DayfoldApp: App {
         AppDelegate.usesGlobalShortcut = isLive
         // `--widget-feed` lets a demo run write the widgets' snapshot too, for checking the hand-off.
         if isLive || arguments.contains("--widget-feed") { WidgetFeed.shared.start(store: store, isDemo: !isLive) }
+        let focus = FocusTimer(store: store, defaults: isLive ? .standard : nil)
+        if isLive { focus.onFinish = FocusAlert.post }
+        _focus = State(initialValue: focus)
+        #if DEBUG
+        DebugScenes.focus = focus
+        #endif
         _notifications = State(initialValue: NotificationCoordinator(
             store: store, client: isLive ? LiveNotificationClient() : nil, defaults: isLive ? .standard : nil
         ))
@@ -71,6 +78,7 @@ struct DayfoldApp: App {
                 .environment(store)
                 .environment(app)
                 .environment(voice)
+                .environment(focus)
                 .frame(minWidth: 940, minHeight: 580)
                 .appAccentTint()
                 #if DEBUG
@@ -97,6 +105,9 @@ struct DayfoldApp: App {
                     app.selection = .notes
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                Divider()
+                Button("Plan My Day…") { app.showDayPlan = true }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
             }
             CommandMenu("Go") {
                 Button("Today") { app.selection = .today }.keyboardShortcut("1", modifiers: .command)
@@ -117,6 +128,7 @@ struct DayfoldApp: App {
                 .environment(store)
                 .environment(app)
                 .environment(voice)
+                .environment(focus)
                 .appAccentTint()
         } label: {
             MenuBarLabel()
@@ -125,6 +137,7 @@ struct DayfoldApp: App {
                 .environment(app)
                 .environment(notifications)
                 .environment(voice)
+                .environment(focus)
         }
         .menuBarExtraStyle(.window)
 
@@ -146,6 +159,7 @@ private struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
     @AppStorage("menuBarShowsCount") private var showsCount = true
     @Environment(VoiceNotes.self) private var voice: VoiceNotes?
+    @Environment(FocusTimer.self) private var focus: FocusTimer?
 
     var body: some View {
         let remaining = store.tasks(on: Date()).filter { !$0.isDone }.count + store.overdueTasks.count
@@ -153,6 +167,11 @@ private struct MenuBarLabel: View {
             Image("MenuBarIcon")
             if voice?.isRecording == true {
                 Text("●").accessibilityLabel("Recording")
+            } else if let focus, let run = focus.run {
+                // While a focus session or break runs, its countdown takes the place of the task count.
+                Text(run.isPaused ? "❙❙ \(focus.clockText)" : focus.clockText)
+                    .monospacedDigit()
+                    .accessibilityLabel("\(run.kind == .rest ? "Break" : "Focus"), \(focus.clockText) left")
             } else if showsCount, remaining > 0 {
                 Text("\(remaining)").monospacedDigit()
             }

@@ -36,7 +36,7 @@ enum SampleData {
         ]
 
         let tasks = [
-            PlannerTask(title: "Renew car insurance", due: day(-1), priority: .high, folderID: home.id, tags: ["admin"]),
+            PlannerTask(title: "Renew car insurance", due: day(-1), priority: .high, folderID: home.id, tags: ["admin"], estimate: 30),
             PlannerTask(
                 title: "Send Q4 budget draft", notes: "Finance wants it before the Thursday sync.", due: day(0), priority: .high,
                 folderID: workList.id, tags: ["finance"],
@@ -44,15 +44,16 @@ enum SampleData {
                     Subtask(title: "Pull last quarter's actuals", isDone: true),
                     Subtask(title: "Update headcount plan"),
                     Subtask(title: "Review with Priya"),
-                ]
+                ],
+                estimate: 90
             ),
             PlannerTask(title: "Book train tickets", due: at(0, 17), hasTime: true, priority: .medium, folderID: errands.id),
             PlannerTask(title: "Water the plants", due: day(0), isDone: true, completedAt: now, folderID: home.id),
-            PlannerTask(title: "Reply to landlord", due: day(0), folderID: home.id),
-            PlannerTask(title: "Prepare sprint planning slides", due: day(1), priority: .medium, folderID: workList.id),
+            PlannerTask(title: "Reply to landlord", due: day(0), folderID: home.id, estimate: 15),
+            PlannerTask(title: "Prepare sprint planning slides", due: day(1), priority: .medium, folderID: workList.id, estimate: 60),
             PlannerTask(title: "Pick up dry cleaning", due: day(1), folderID: errands.id),
             PlannerTask(title: "Wrap Mum's present", due: day(2), folderID: home.id, tags: ["family"]),
-            PlannerTask(title: "Write release notes", due: day(3), priority: .low, folderID: workList.id),
+            PlannerTask(title: "Write release notes", due: day(3), priority: .low, folderID: workList.id, estimate: 45),
             PlannerTask(title: "Plan weekend hike", due: day(5), folderID: inbox.id, repeatRule: .weekly),
             PlannerTask(title: "Renew passport", due: day(21), folderID: errands.id, tags: ["admin"]),
             PlannerTask(title: "Read “Four Thousand Weeks”", folderID: inbox.id),
@@ -124,11 +125,23 @@ enum SampleData {
             Habit(name: "Drink water", symbol: "drop", colorHex: "#0091FF", completions: keys([-3, -1])),
         ]
 
+        // Focus sessions over the past few days, for the Review screen.
+        func focused(_ title: String, _ dayOffset: Int, _ hour: Int, _ minutes: Int) -> FocusSession {
+            FocusSession(taskID: tasks.first { $0.title == title }?.id, title: title, start: at(dayOffset, hour), minutes: minutes)
+        }
+        let focusSessions = [
+            focused("Send Q4 budget draft", -2, 9, 50), focused("Send Q4 budget draft", -1, 9, 50),
+            focused("Send Q4 budget draft", -1, 14, 25), focused("Review pull requests", -2, 14, 50),
+            focused("Update team wiki", -3, 10, 25), focused("Prepare sprint planning slides", -1, 16, 25),
+            focused("File expenses", -9, 9, 25), focused("Reply to landlord", 0, 8, 25),
+        ]
+
         return SavedState(
             mode: .local,
             local: Collections(events: events, tasks: tasks, folders: [inbox, workList, home, errands], calendars: [personal, work, family]),
             notes: notes,
-            habits: habits
+            habits: habits,
+            focusSessions: focusSessions
         )
     }
 }

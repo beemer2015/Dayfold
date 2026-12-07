@@ -8,10 +8,11 @@ enum StorageMode: String, Codable {
     case local, apple
 }
 
-/// Tags and subtasks for a reminder; EventKit has no public field for either.
+/// Tags, subtasks and the time estimate for a reminder; EventKit has no public field for any of them.
 struct TaskMeta: Codable, Hashable {
     var tags: [String] = []
     var subtasks: [Subtask] = []
+    var estimate: Int?
 }
 
 struct Collections: Codable {
@@ -40,6 +41,8 @@ struct SavedState: Codable {
     var taskMeta: [String: TaskMeta] = [:]
     /// Calendars switched off in the calendar legend. Optional so older files still load.
     var hiddenCalendarIDs: Set<String>?
+    /// Finished focus sessions. Optional so older files still load.
+    var focusSessions: [FocusSession]?
 }
 
 /// A brief message shown at the bottom of the window, optionally with Undo.
@@ -63,6 +66,8 @@ final class PlannerStore {
     var calendars: [PlannerCalendar] = []
     var notes: [Note] = []
     var habits: [Habit] = []
+    /// Finished focus sessions, oldest first.
+    var focusSessions: [FocusSession] = []
     /// nil until the person has chosen where to keep their plans.
     var mode: StorageMode?
     var errorMessage: String?
@@ -113,6 +118,7 @@ final class PlannerStore {
         mode = state.mode
         notes = state.notes
         habits = state.habits
+        focusSessions = state.focusSessions ?? []
         taskMeta = state.taskMeta
         hiddenCalendarIDs = state.hiddenCalendarIDs ?? []
         stash = state.local
@@ -178,6 +184,7 @@ final class PlannerStore {
         stash = sample.local
         notes = sample.notes
         habits = sample.habits
+        focusSessions = sample.focusSessions ?? []
         mode = .local
         showLocal()
         persist()
@@ -234,6 +241,7 @@ final class PlannerStore {
             if let meta = taskMeta[loaded[index].id] {
                 loaded[index].tags = meta.tags
                 loaded[index].subtasks = meta.subtasks
+                loaded[index].estimate = meta.estimate
             }
         }
         tasks = loaded
@@ -341,8 +349,8 @@ final class PlannerStore {
             do {
                 saved = try apple.save(task)
                 taskMeta[task.id] = nil
-                if !saved.tags.isEmpty || !saved.subtasks.isEmpty {
-                    taskMeta[saved.id] = TaskMeta(tags: saved.tags, subtasks: saved.subtasks)
+                if !saved.tags.isEmpty || !saved.subtasks.isEmpty || saved.estimate != nil {
+                    taskMeta[saved.id] = TaskMeta(tags: saved.tags, subtasks: saved.subtasks, estimate: saved.estimate)
                 }
             } catch {
                 report(error)
@@ -640,6 +648,8 @@ final class PlannerStore {
                 if task.due == nil { task.due = Date().startOfDay }
             }
             task.priority = entry.priority
+            // "for 45 min" on a task says how long it should take.
+            task.estimate = entry.duration
             task.tags = entry.tags.filter { $0.caseInsensitiveCompare(matched?.name ?? "") != .orderedSame }
             return saveTask(task).map { Created.task($0.id) }
 
@@ -737,7 +747,10 @@ final class PlannerStore {
     /// Everything Dayfold stores itself, as it would be written to disk.
     var savedState: SavedState {
         if !isApple { syncStash() }
-        return SavedState(mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta, hiddenCalendarIDs: hiddenCalendarIDs)
+        return SavedState(
+            mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions
+        )
     }
 
     /// Replaces what is stored on this Mac with the contents of a backup. Where events and tasks live
@@ -755,6 +768,8 @@ final class PlannerStore {
         if stash.calendars.isEmpty { stash.calendars = Collections.defaultCalendars }
         notes = state.notes
         habits = state.habits
+        // A backup made before focus sessions existed says nothing about them, so those here are kept.
+        if let sessions = state.focusSessions { focusSessions = sessions }
         taskMeta.merge(state.taskMeta) { _, restored in restored }
         if isApple {
             scheduleAppleReload()
@@ -790,6 +805,20 @@ final class PlannerStore {
         persist()
     }
 
+    // MARK: Focus
+
+    /// Records a finished (or cut short) focus session.
+    func logFocus(_ session: FocusSession) {
+        guard session.minutes > 0 else { return }
+        focusSessions.append(session)
+        persist()
+    }
+
+    /// Minutes of focus recorded against a task.
+    func focusMinutes(taskID: String) -> Int {
+        focusSessions.reduce(0) { $0 + ($1.taskID == taskID ? $1.minutes : 0) }
+    }
+
     // MARK: Persistence
 
     private func report(_ error: Error) {
@@ -800,7 +829,8 @@ final class PlannerStore {
         guard fileURL != nil else { return }
         if !isApple { syncStash() }
         pendingState = SavedState(
-            mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta, hiddenCalendarIDs: hiddenCalendarIDs
+            mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions
         )
         saveWork?.cancel()
         saveWork = Task { [weak self] in

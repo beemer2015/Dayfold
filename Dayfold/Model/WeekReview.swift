@@ -31,6 +31,14 @@ struct WeekReview: Equatable {
         var count: Int { days.filter { $0 }.count }
     }
 
+    /// Focus recorded against one task over the week.
+    struct FocusLine: Identifiable, Equatable {
+        var id: String
+        var title: String
+        var minutes: Int
+        var sessions: Int
+    }
+
     var start: Date
     var days: [Day] = []
     var slices: [Slice] = []
@@ -43,6 +51,11 @@ struct WeekReview: Equatable {
     var habits: [HabitWeek] = []
     /// Days of the week that have begun, counting today.
     var daysElapsed = 0
+    /// Focus sessions that began in the week, added up per task, the most time first.
+    var focus: [FocusLine] = []
+
+    var focusMinutes: Int { focus.reduce(0) { $0 + $1.minutes } }
+    var focusSessions: Int { focus.reduce(0) { $0 + $1.sessions } }
 
     var end: Date { days.last.map { $0.date.addingTimeInterval(86_400) } ?? start }
     var scheduledMinutes: Int { days.reduce(0) { $0 + $1.scheduledMinutes } }
@@ -58,7 +71,7 @@ struct WeekReview: Equatable {
 
     static func make(
         weekOf date: Date, tasks: [PlannerTask], events: [PlannerEvent], habits: [Habit],
-        hiddenCalendarIDs: Set<String> = [], now: Date = Date(), calendar: Calendar = .current
+        focus: [FocusSession] = [], hiddenCalendarIDs: Set<String> = [], now: Date = Date(), calendar: Calendar = .current
     ) -> WeekReview {
         let start = calendar.dateInterval(of: .weekOfYear, for: date)?.start ?? calendar.startOfDay(for: date)
         let dates = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
@@ -99,6 +112,18 @@ struct WeekReview: Equatable {
             }
             review.days.append(entry)
         }
+
+        // Sessions on the same task are one line; a task that has since been renamed keeps its newest name.
+        var lines: [String: FocusLine] = [:]
+        for session in focus.sorted(by: { $0.start < $1.start }) where session.start >= start && session.start < end {
+            let key = session.taskID ?? "title:\(session.title)"
+            var line = lines[key] ?? FocusLine(id: key, title: session.title, minutes: 0, sessions: 0)
+            line.title = tasks.first { $0.id == session.taskID }?.title ?? session.title
+            line.minutes += session.minutes
+            line.sessions += 1
+            lines[key] = line
+        }
+        review.focus = lines.values.sorted { $0.minutes != $1.minutes ? $0.minutes > $1.minutes : $0.title < $1.title }
 
         review.habits = habits.map { habit in
             HabitWeek(id: habit.id, name: habit.name, days: dates.map { habit.completions.contains(dayKey($0, calendar: calendar)) })

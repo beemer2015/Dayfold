@@ -425,20 +425,35 @@ private struct TaskBlock: View {
 
     var body: some View {
         let color = store.folder(task.folderID)?.color ?? .appAccent
-        HStack(spacing: 5) {
+        // A task with an estimate takes up that much of the day; without one it is a single line.
+        let height = max(22, CGFloat(task.estimate ?? 0) / 60 * hourHeight - 2)
+        let isTall = height >= 38
+        HStack(alignment: isTall ? .top : .center, spacing: 5) {
             CheckCircle(isDone: task.isDone, progress: task.subtaskProgress, color: color, size: 13) {
                 store.toggleTask(task.id)
             }
-            Text(task.title)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .strikethrough(task.isDone)
-                .foregroundStyle(task.isDone ? .secondary : .primary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(task.title)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(height >= 54 ? 2 : 1)
+                    .strikethrough(task.isDone)
+                    .foregroundStyle(task.isDone ? .secondary : .primary)
+                if isTall, let due = task.due, let estimate = task.estimate {
+                    Text(DayText.timeRange(due, due.addingMinutes(estimate)))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 5)
-        .frame(width: max(10, width), height: 22, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.vertical, isTall ? 4 : 0)
+        .frame(width: max(10, width), height: height, alignment: isTall ? .topLeading : .leading)
+        .background {
+            RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 6).fill(color.opacity(task.estimate == nil ? 0 : 0.1))
+        }
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
         .contentShape(Rectangle())
         .onTapGesture { app.selectedTaskID = task.id }
@@ -448,6 +463,12 @@ private struct TaskBlock: View {
             copy.due = due.addingDays(days).addingMinutes(minutes)
             store.saveTask(copy)
         })
-        .help("\(task.title) · \(task.due.map(DayText.time) ?? "")")
+        .help(helpText)
+    }
+
+    private var helpText: String {
+        guard let due = task.due else { return task.title }
+        guard let estimate = task.estimate else { return "\(task.title) · \(DayText.time(due))" }
+        return "\(task.title) · \(DayText.timeRange(due, due.addingMinutes(estimate)))"
     }
 }

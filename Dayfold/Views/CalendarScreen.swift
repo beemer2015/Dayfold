@@ -119,6 +119,7 @@ struct CalendarScreen: View {
 /// onto a day's heading (or a month cell) to give it just a day.
 struct CalendarTaskTray: View {
     @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
 
     var body: some View {
         let today = Date().startOfDay
@@ -136,6 +137,17 @@ struct CalendarTaskTray: View {
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
+
+                Button {
+                    app.showDayPlan = true
+                } label: {
+                    Label("Plan My Day", systemImage: "wand.and.stars")
+                        .frame(maxWidth: .infinity)
+                }
+                .controlSize(.regular)
+                .padding(.horizontal, 10)
+                .disabled(open.isEmpty)
+                .help("Find room on the calendar for these tasks. You see the plan before anything changes.")
 
                 if overdue.isEmpty, dueToday.isEmpty, undated.isEmpty {
                     Text("Nothing waiting for a time.")

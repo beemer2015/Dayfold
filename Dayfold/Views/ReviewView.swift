@@ -12,7 +12,7 @@ struct ReviewView: View {
     var body: some View {
         let review = WeekReview.make(
             weekOf: anchor, tasks: store.tasks, events: store.events, habits: store.habits,
-            hiddenCalendarIDs: store.hiddenCalendarIDs
+            focus: store.focusSessions, hiddenCalendarIDs: store.hiddenCalendarIDs
         )
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
@@ -33,6 +33,8 @@ struct ReviewView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+
+                if !review.focus.isEmpty { focus(review) }
 
                 if !review.habits.isEmpty { habits(review) }
 
@@ -120,6 +122,11 @@ struct ReviewView: View {
                 detail: review.busiestDay.map { "Busiest: \($0.date.formatted(.dateTime.weekday(.wide)))" } ?? "Nothing scheduled"
             )
             StatTile(
+                label: "Focused", value: review.focusMinutes == 0 ? "0 min" : DayText.duration(minutes: review.focusMinutes),
+                detail: review.focusSessions == 0 ? "No focus sessions"
+                    : review.focusSessions == 1 ? "1 session" : "\(review.focusSessions) sessions"
+            )
+            StatTile(
                 label: "Habits kept", value: review.habitRate.map { "\(Int(($0 * 100).rounded()))%" } ?? "–",
                 detail: review.habits.isEmpty ? "No habits yet" : "\(habitChecks) of \(review.habits.count * review.daysElapsed) check-offs"
             )
@@ -129,6 +136,46 @@ struct ReviewView: View {
                 warning: !review.slipped.isEmpty
             )
         }
+        // Every tile is as tall as the tallest, however its line of detail wraps.
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    // MARK: Focus
+
+    /// Where the focused time went: one bar per task, longest first. One series, so one colour.
+    private func focus(_ review: WeekReview) -> some View {
+        let longest = max(1, review.focus.first?.minutes ?? 1)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Focus by task").font(.headline)
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                ForEach(review.focus.prefix(6)) { line in
+                    GridRow {
+                        Text(line.title)
+                            .lineLimit(1)
+                            .frame(maxWidth: 240, alignment: .leading)
+                        GeometryReader { geometry in
+                            RoundedRectangle(cornerRadius: 3)
+                                .fill(Color.appAccent)
+                                .frame(width: max(4, geometry.size.width * CGFloat(line.minutes) / CGFloat(longest)), height: 10)
+                                .frame(maxHeight: .infinity, alignment: .center)
+                        }
+                        .frame(height: 18)
+                        Text(DayText.duration(minutes: line.minutes))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .gridColumnAlignment(.trailing)
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(line.title): \(DayText.duration(minutes: line.minutes)) in \(line.sessions) sessions")
+                }
+            }
+            if review.focus.count > 6 {
+                Text("and \(review.focus.count - 6) more tasks").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardBackground()
     }
 
     // MARK: Habits
@@ -214,7 +261,7 @@ private struct StatTile: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
-        .frame(maxWidth: .infinity, minHeight: 92, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 92, maxHeight: .infinity, alignment: .topLeading)
         .cardBackground()
         .accessibilityElement(children: .combine)
     }

@@ -145,6 +145,7 @@ final class EventKitSource {
         var saved = Self.mapReminder(item)
         saved.tags = task.tags
         saved.subtasks = task.subtasks
+        saved.estimate = task.estimate
         return saved
     }
 

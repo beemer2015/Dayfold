@@ -46,6 +46,9 @@ struct RootView: View {
                     }
                 }
                 ToolbarItem(placement: .primaryAction) {
+                    FocusToolbarButton()
+                }
+                ToolbarItem(placement: .primaryAction) {
                     Button {
                         app.openQuickAdd()
                     } label: {
@@ -111,6 +114,9 @@ struct RootView: View {
         .onChange(of: appearance) { applyAppearance() }
         .sheet(item: $app.editingEvent) { event in
             EventEditor(event: event)
+        }
+        .sheet(isPresented: $app.showDayPlan) {
+            DayPlanSheet()
         }
         .sheet(isPresented: .constant(store.mode == nil)) {
             OnboardingView()
@@ -220,8 +226,11 @@ struct SidebarView: View {
         .navigationSplitViewColumnWidth(min: 200, ideal: 230, max: 300)
         // Sidebar icons take the system accent unless told otherwise.
         .labelStyle(SidebarLabelStyle())
-        .safeAreaInset(edge: .bottom) {
+        // A bar, not a plain inset: the list fades out as it scrolls beneath the month.
+        .safeAreaBar(edge: .bottom) {
             VStack(alignment: .leading, spacing: 8) {
+                SidebarMonth()
+                    .padding(.bottom, 4)
                 Button {
                     showNewFolder = true
                 } label: {

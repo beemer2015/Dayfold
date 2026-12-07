@@ -64,7 +64,7 @@ struct TaskRow: View {
         let hasSubtasks = !task.subtasks.isEmpty
         let timeOnly = compact && task.hasTime && task.due != nil
         if task.priority != .none || hasSubtasks || !task.tags.isEmpty || (showFolder && folder != nil) || timeOnly
-            || task.repeatRule != nil {
+            || task.repeatRule != nil || task.estimate != nil {
             FlowLayout(spacing: 5) {
                 if timeOnly, let due = task.due {
                     Chip(text: DayText.time(due), systemImage: "clock")
@@ -74,6 +74,9 @@ struct TaskRow: View {
                 }
                 if let rule = task.repeatRule {
                     Chip(text: rule.shortLabel, systemImage: "repeat")
+                }
+                if let estimate = task.estimate {
+                    Chip(text: DayText.duration(minutes: estimate), systemImage: "hourglass")
                 }
                 if hasSubtasks {
                     Chip(text: "\(task.subtasks.filter(\.isDone).count)/\(task.subtasks.count)", systemImage: "checklist")
@@ -91,6 +94,7 @@ struct TaskRow: View {
     @ViewBuilder
     private var menu: some View {
         Button(task.isDone ? "Mark as Not Done" : "Mark as Done") { store.toggleTask(task.id) }
+        FocusMenu(task: task)
         Menu("Due") {
             Button("Today") { setDue(Date().startOfDay) }
             Button("Tomorrow") { setDue(Date().startOfDay.addingDays(1)) }
@@ -106,6 +110,13 @@ struct TaskRow: View {
                 }
             }
         }
+        Menu("Estimate") {
+            ForEach(PlannerTask.estimateChoices, id: \.self) { minutes in
+                Button(DayText.duration(minutes: minutes)) { setEstimate(minutes) }
+            }
+            Divider()
+            Button("None") { setEstimate(nil) }
+        }
         Menu("Move to") {
             ForEach(store.folders) { folder in
                 Button(folder.name) {
@@ -120,6 +131,12 @@ struct TaskRow: View {
             if app.selectedTaskID == task.id { app.selectedTaskID = nil }
             store.deleteTask(task.id)
         }
+    }
+
+    private func setEstimate(_ minutes: Int?) {
+        var copy = task
+        copy.estimate = minutes
+        store.saveTask(copy)
     }
 
     private func setDue(_ date: Date?) {

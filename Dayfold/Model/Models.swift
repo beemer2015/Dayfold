@@ -47,6 +47,13 @@ struct PlannerTask: Identifiable, Codable, Hashable {
     var subtasks: [Subtask] = []
     /// How often the task comes round again once ticked off. nil for a one-off; needs a due date.
     var repeatRule: RepeatRule?
+    /// How long the task is expected to take, in minutes. nil when no one has said.
+    var estimate: Int?
+
+    /// The lengths offered when choosing an estimate.
+    static let estimateChoices = [15, 30, 45, 60, 90, 120, 180, 240]
+    /// The room a task is given on the calendar when it has no estimate.
+    static let defaultMinutes = 30
 
     /// Fraction of subtasks ticked off, or nil when there are none.
     var subtaskProgress: Double? {
@@ -143,6 +150,17 @@ struct Habit: Identifiable, Codable, Hashable {
         }
         return count
     }
+}
+
+/// A stretch of focused work on a task, kept for the weekly review.
+struct FocusSession: Identifiable, Codable, Hashable {
+    var id = UUID()
+    /// The task worked on. Its title is kept too, so the record still reads well if the task goes.
+    var taskID: String?
+    var title: String
+    var start: Date
+    /// Minutes actually spent, which is less than planned when the session was stopped early.
+    var minutes: Int
 }
 
 enum Palette {

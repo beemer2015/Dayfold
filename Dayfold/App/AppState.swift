@@ -43,6 +43,9 @@ final class AppState {
     var selectedNoteID: UUID?
     var editingEvent: PlannerEvent?
 
+    /// The "Plan my day" sheet.
+    var showDayPlan = false
+
     var showQuickAdd = false
     var quickAddKind: ParsedEntry.Kind?
 

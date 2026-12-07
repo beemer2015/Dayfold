@@ -155,7 +155,15 @@ struct TaskDetailView: View {
                         }
                     }
                 }
+                Picker("Estimate", selection: $draft.estimate) {
+                    Text("None").tag(Int?.none)
+                    Divider()
+                    ForEach(estimateChoices, id: \.self) { Text(DayText.duration(minutes: $0)).tag(Int?.some($0)) }
+                }
+                .help("How long this should take. Plan my day uses it to find room on the calendar.")
             }
+
+            FocusSection(task: draft)
 
             Section("Organise") {
                 Picker("Priority", selection: $draft.priority) {
@@ -235,6 +243,14 @@ struct TaskDetailView: View {
         .onChange(of: store.task(draft.id)) { _, latest in
             if let latest, latest != draft { draft = latest }
         }
+    }
+
+    /// The usual lengths, plus whatever this task already has (say, one typed as "for 20 min").
+    private var estimateChoices: [Int] {
+        guard let estimate = draft.estimate, !PlannerTask.estimateChoices.contains(estimate) else {
+            return PlannerTask.estimateChoices
+        }
+        return (PlannerTask.estimateChoices + [estimate]).sorted()
     }
 
     private func commit() {

@@ -17,6 +17,7 @@ struct MenuBarView: View {
                 header(now: now)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 12)
+                FocusCard()
                 Divider()
                 MiniMonth(month: $month, selectedDay: $selectedDay)
                     .padding(.horizontal, 10)
@@ -440,5 +441,6 @@ private struct PanelTaskRow: View {
         .padding(.vertical, 5)
         .padding(.horizontal, 8)
         .rowHighlight(cornerRadius: 7)
+        .contextMenu { FocusMenu(task: task) }
     }
 }

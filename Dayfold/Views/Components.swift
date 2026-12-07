@@ -271,7 +271,7 @@ struct ParsePreview: View {
             if let start = entry.start(), entry.minutes != nil {
                 Chip(text: DayText.time(start), systemImage: "clock", color: .primary)
             }
-            if let duration = entry.duration, entry.kind == .event {
+            if let duration = entry.duration, entry.kind != .note {
                 Chip(text: DayText.duration(minutes: duration), systemImage: "hourglass", color: .primary)
             }
             if let rule = entry.repeatRule, entry.kind != .note {

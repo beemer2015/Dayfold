@@ -19,7 +19,14 @@ struct TodayView: View {
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
-                ScreenHeader(title: "Today", subtitle: now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                ScreenHeader(title: "Today", subtitle: now.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+                    Button {
+                        app.showDayPlan = true
+                    } label: {
+                        Label("Plan My Day", systemImage: "wand.and.stars")
+                    }
+                    .help("Find room on the calendar for today's tasks. You see the plan before anything changes.")
+                }
                 DaySummary(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
                 QuickEntryField(
                     placeholder: "Add a task or event — try “Lunch with Maya 12:30 for 1h”",

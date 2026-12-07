@@ -7,6 +7,8 @@ import SwiftUI
 @MainActor
 enum DebugScenes {
     private static var previewWindow: NSWindow?
+    /// The app's focus timer, for the scenes that start one.
+    static var focus: FocusTimer?
 
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
@@ -40,6 +42,35 @@ enum DebugScenes {
             app.selection = .habits
         case "review":
             app.selection = .review
+        case "plan":
+            app.selection = .calendar
+            app.calendarMode = .day
+            app.showDayPlan = true
+        case "plan-applied":
+            // Plans tomorrow (there is always room there) and shows the result on the calendar.
+            let day = Date().startOfDay.addingDays(1)
+            let ids = Set(DayPlanner.candidates(store.tasks, for: day).filter { $0.due != nil }.map(\.id))
+            store.apply(store.proposePlan(for: day, taskIDs: ids, from: 9 * 60, to: 18 * 60))
+            app.selection = .calendar
+            app.calendarMode = .threeDay
+        case "focus", "focus-menubar":
+            // A session part-way through, on the task open in the inspector.
+            app.selection = .tasks
+            if let task = store.tasks.first(where: { !$0.subtasks.isEmpty }) {
+                app.selectedTaskID = task.id
+                focus?.start(task: task, minutes: 25)
+            }
+            if arguments[index + 1] == "focus-menubar" { showMenuBarPreview(store: store, app: app) }
+            // Where this app's menu bar item sits, so the countdown beside the icon can be checked.
+            try? await Task.sleep(for: .milliseconds(1200))
+            let height = NSScreen.main?.frame.height ?? 0
+            for window in NSApp.windows where window.isVisible && window.className.contains("StatusBar") && window.frame.minY >= 0 {
+                let f = window.frame
+                print("STATUS \(Int(f.minX)) \(Int(height - f.maxY)) \(Int(f.width)) \(Int(f.height))")
+            }
+            fflush(stdout)
+        case "focus-done":
+            showMenuBarPreview(store: store, app: app, finishFocus: true)
         case "quick-add":
             app.openQuickAdd()
         case "quick-add-result":
@@ -60,15 +91,7 @@ enum DebugScenes {
             }
             fflush(stdout)
         case "menubar":
-            // The real panel only opens from the menu bar, so show the same view in a plain window.
-            let host = NSHostingView(rootView: MenuBarView().environment(store).environment(app).environment(VoiceDebug.controller))
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 344, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
-            window.title = "Menu bar panel"
-            window.contentView = host
-            window.setContentSize(host.fittingSize)
-            window.center()
-            window.makeKeyAndOrderFront(nil)
-            previewWindow = window
+            showMenuBarPreview(store: store, app: app)
         case let name where name.hasPrefix("voice"):
             await VoiceDebug.apply(scene: name, store: store, app: app)
         case "assistant":
@@ -138,6 +161,23 @@ enum DebugScenes {
         default:
             app.selection = .today
         }
+    }
+
+    /// The real panel only opens from the menu bar, so show the same view in a plain window.
+    private static func showMenuBarPreview(store: PlannerStore, app: AppState, finishFocus: Bool = false) {
+        if finishFocus, let task = store.tasks(on: Date()).first(where: { !$0.isDone }) {
+            // A one-second session, so the panel shows what it offers when one ends.
+            focus?.start(task: task, minutes: 0)
+            focus?.refresh()
+        }
+        let host = NSHostingView(rootView: MenuBarView().environment(store).environment(app).environment(VoiceDebug.controller).environment(focus))
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 344, height: 640), styleMask: [.titled], backing: .buffered, defer: false)
+        window.title = "Menu bar panel"
+        window.contentView = host
+        window.setContentSize(host.fittingSize)
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+        previewWindow = window
     }
 }
 #endif
