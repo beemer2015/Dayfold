@@ -39,7 +39,7 @@ You need a Mac on macOS 26 or later and a recent Xcode (the project was made wit
 1. Clone the repository and open `Dayfold.xcodeproj`.
 2. Choose the **Dayfold** scheme and press Run.
 
-The app is signed to run locally, so no Apple developer account is needed. There is no ready-made download: the app is not notarised, so macOS would block a copy built on someone else's Mac.
+The app is signed to run locally, so no Apple developer account is needed. Built that way, macOS asks for Calendar and Reminders access again after each rebuild; to stop that, sign with your own (free) Apple ID as described in `Config/Signing.xcconfig`. There is no ready-made download: the app is not notarised, so macOS would block a copy built on someone else's Mac.
 
 To try it with sample data and leave your own untouched, add `--demo` to the scheme's launch arguments.
 

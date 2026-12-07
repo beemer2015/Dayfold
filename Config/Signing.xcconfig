@@ -1,0 +1,17 @@
+// How the app, its widget and its tests are signed.
+//
+// As it stands the app is signed to run on the Mac it was built on, which needs no Apple account.
+//
+// To sign with your own Apple ID instead (free; add the account in Xcode > Settings > Accounts),
+// create a file next to this one called Local.xcconfig with these two lines, using your team's ID:
+//
+//     DEVELOPMENT_TEAM = ABCDE12345
+//     CODE_SIGN_IDENTITY = Apple Development
+//
+// That gives the app the same identity on every build, so macOS keeps the Calendar and Reminders
+// permission instead of asking again after each rebuild. Local.xcconfig is not committed.
+
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
