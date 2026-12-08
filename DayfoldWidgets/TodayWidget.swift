@@ -49,7 +49,12 @@ struct TodayEntry: TimelineEntry {
             .init(id: "b", title: "Reply to landlord", due: nil, hasTime: false, isOverdue: false, isDone: false, isImportant: false, colorHex: "#30A46C"),
             .init(id: "c", title: "Water the plants", due: nil, hasTime: false, isOverdue: false, isDone: true, isImportant: false, colorHex: "#30A46C"),
         ],
-        habitsDone: 1, habitsTotal: 3
+        habitsDone: 1, habitsTotal: 3,
+        habits: [
+            .init(id: "h1", name: "Read 20 minutes", symbol: "book", colorHex: "#6E56CF", isDone: false, streak: 4),
+            .init(id: "h2", name: "Stretch", symbol: "figure.cooldown", colorHex: "#30A46C", isDone: true, streak: 9),
+            .init(id: "h3", name: "Drink water", symbol: "drop", colorHex: "#0091FF", isDone: false, streak: 0),
+        ]
     ))
 }
 
@@ -109,19 +114,7 @@ struct TodayWidgetView: View {
         }
     }
 
-    private func accent(_ snapshot: WidgetSnapshot) -> Color {
-        switch snapshot.accent {
-        case "blue": .blue
-        case "indigo": .indigo
-        case "purple": .purple
-        case "pink": .pink
-        case "red": .red
-        case "orange": .orange
-        case "green": .green
-        case "graphite": .gray
-        default: Color(red: 0.047, green: 0.541, blue: 0.510)
-        }
-    }
+    private func accent(_ snapshot: WidgetSnapshot) -> Color { snapshot.accentColor }
 
     /// Events that haven't finished yet, soonest first; all-day ones last.
     private func upcoming(_ snapshot: WidgetSnapshot) -> [WidgetSnapshot.Event] {
@@ -219,6 +212,23 @@ struct TodayWidgetView: View {
         }
         .frame(width: size, height: size)
         .accessibilityLabel("\(snapshot.doneCount) of \(total) done today")
+    }
+}
+
+extension WidgetSnapshot {
+    /// The accent colour chosen in Dayfold's settings.
+    var accentColor: Color {
+        switch accent {
+        case "blue": .blue
+        case "indigo": .indigo
+        case "purple": .purple
+        case "pink": .pink
+        case "red": .red
+        case "orange": .orange
+        case "green": .green
+        case "graphite": .gray
+        default: Color(red: 0.047, green: 0.541, blue: 0.510)
+        }
     }
 }
 

@@ -22,16 +22,24 @@ struct TimeGrid: View {
                         HStack(alignment: .top, spacing: 0) {
                             hourLabels
                             ForEach(days, id: \.self) { day in
-                                DayColumn(day: day, hourHeight: hourHeight, width: columnWidth)
+                                DayColumn(day: day, hourHeight: hourHeight, width: columnWidth, showsNow: hasToday)
                             }
                         }
                         .frame(height: hourHeight * 24)
                         .padding(.vertical, 8)
                     }
-                    .onAppear { proxy.scrollTo(7, anchor: .top) }
+                    .onAppear { proxy.scrollTo(openingHour, anchor: .top) }
                 }
             }
         }
+    }
+
+    private var hasToday: Bool { days.contains(where: \.isToday) }
+
+    /// Where the grid opens: a little above the present moment when today is showing, otherwise the
+    /// start of the working day.
+    private var openingHour: Int {
+        hasToday ? max(0, Calendar.current.component(.hour, from: Date()) - 2) : 7
     }
 
     private func header(columnWidth: CGFloat) -> some View {
@@ -79,15 +87,34 @@ struct TimeGrid: View {
     }
 
     private var hourLabels: some View {
-        VStack(spacing: 0) {
-            ForEach(0..<24, id: \.self) { hour in
-                Text(label(for: hour))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(width: gutter - 8, height: hourHeight, alignment: .topTrailing)
-                    .offset(y: -6)
-                    .padding(.trailing, 8)
-                    .id(hour)
+        TimelineView(.periodic(from: .now, by: 30)) { timeline in
+            let nowMinutes = hasToday ? NotificationPlanner.minutes(of: timeline.date) : nil
+            VStack(spacing: 0) {
+                ForEach(0..<24, id: \.self) { hour in
+                    Text(label(for: hour))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .frame(width: gutter - 8, height: hourHeight, alignment: .topTrailing)
+                        .offset(y: -6)
+                        .padding(.trailing, 8)
+                        // The time of day sits over the hour it is closest to, so that hour steps aside.
+                        .opacity(nowMinutes.map { abs($0 - hour * 60) < 16 } == true ? 0 : 1)
+                        .id(hour)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if let nowMinutes {
+                    Text(DayText.time(timeline.date))
+                        .font(.caption2.weight(.semibold))
+                        .monospacedDigit()
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1.5)
+                        .background(.red, in: Capsule())
+                        .fixedSize()
+                        .offset(x: -3, y: CGFloat(nowMinutes) / 60 * hourHeight - 8)
+                        .accessibilityLabel("Now, \(DayText.time(timeline.date))")
+                }
             }
         }
     }
@@ -213,11 +240,22 @@ private struct DayColumn: View {
     let day: Date
     let hourHeight: CGFloat
     let width: CGFloat
+    /// Whether today is among the days on screen, so the present moment is marked across all of them.
+    var showsNow = false
     @State private var isDragging = false
     /// The time a dragged task would land on, while it hovers over this column.
     @State private var dropTime: Date?
 
     var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { timeline in
+            column(now: timeline.date)
+        }
+        .frame(width: width, height: hourHeight * 24, alignment: .topLeading)
+        .zIndex(isDragging ? 1 : 0)
+        .onDrop(of: [.text], delegate: TimeDrop(day: day, hourHeight: hourHeight, store: store, hover: $dropTime))
+    }
+
+    private func column(now: Date) -> some View {
         let dayStart = day.startOfDay
         let dayEnd = dayStart.addingDays(1)
         let events = store.events(on: day).filter { !$0.isAllDay }
@@ -225,10 +263,17 @@ private struct DayColumn: View {
             events.map { CalendarLayout.Span(id: $0.id, start: max($0.start, dayStart), end: min($0.end, dayEnd)) }
         )
         let tasks = store.tasks(on: day).filter(\.hasTime)
+        // How much of this day is already behind us: all of a past day, none of a day to come.
+        let elapsed = min(max(0, y(now, from: dayStart)), hourHeight * 24)
 
-        ZStack(alignment: .topLeading) {
+        return ZStack(alignment: .topLeading) {
             if Calendar.current.isDateInWeekend(day) {
                 Color.primary.opacity(0.025)
+            }
+            if elapsed > 0 {
+                Color.primary.opacity(0.04)
+                    .frame(height: elapsed)
+                    .allowsHitTesting(false)
             }
             Canvas { context, size in
                 for hour in 0...24 {
@@ -256,6 +301,8 @@ private struct DayColumn: View {
                         event: event, width: slot - 2, height: height - 2,
                         hourHeight: hourHeight, dayWidth: width, isDragging: $isDragging
                     )
+                    // What has finished fades back, so the eye lands on what is still to come.
+                    .opacity(event.end <= now ? 0.6 : 1)
                     .offset(x: 2 + CGFloat(span.column) * slot, y: y(span.start, from: dayStart) + 1)
                 }
             }
@@ -282,20 +329,23 @@ private struct DayColumn: View {
                 .allowsHitTesting(false)
             }
 
+            // The present moment: a firm line with a dot on today, and a faint one carried across the
+            // other days on screen so the time can be read off any of them.
             if day.isToday {
-                TimelineView(.periodic(from: .now, by: 60)) { timeline in
-                    HStack(spacing: 0) {
-                        Circle().fill(.red).frame(width: 7, height: 7)
-                        Rectangle().fill(.red).frame(height: 1.5)
-                    }
-                    .offset(x: -3, y: y(timeline.date, from: dayStart) - 3.5)
-                    .allowsHitTesting(false)
+                HStack(spacing: 0) {
+                    Circle().fill(.red).frame(width: 9, height: 9)
+                    Rectangle().fill(.red).frame(height: 2)
                 }
+                .offset(x: -4.5, y: y(now, from: dayStart) - 4.5)
+                .allowsHitTesting(false)
+            } else if showsNow {
+                Rectangle()
+                    .fill(.red.opacity(0.3))
+                    .frame(height: 1)
+                    .offset(y: CGFloat(NotificationPlanner.minutes(of: now)) / 60 * hourHeight - 0.5)
+                    .allowsHitTesting(false)
             }
         }
-        .frame(width: width, height: hourHeight * 24, alignment: .topLeading)
-        .zIndex(isDragging ? 1 : 0)
-        .onDrop(of: [.text], delegate: TimeDrop(day: day, hourHeight: hourHeight, store: store, hover: $dropTime))
     }
 
     private func y(_ date: Date, from dayStart: Date) -> CGFloat {
@@ -316,26 +366,28 @@ private struct GridDrag: ViewModifier {
     @Binding var isDragging: Bool
     let onMove: (_ minutes: Int, _ days: Int) -> Void
     @State private var translation: CGSize = .zero
+    /// Picked up: by the pointer once it moves, by a finger once it has rested on the block a moment.
+    @State private var isLifted = false
 
     func body(content: Content) -> some View {
         content
+            .scaleEffect(isLifted ? 1.02 : 1)
             .offset(translation)
-            .shadow(color: .black.opacity(translation == .zero ? 0 : 0.25), radius: 6, y: 3)
-            .gesture(
-                DragGesture(minimumDistance: 5, coordinateSpace: .global)
-                    .onChanged { value in
-                        translation = value.translation
-                        isDragging = true
-                    }
-                    .onEnded { value in
-                        let minutes = Int((value.translation.height / hourHeight * 4).rounded()) * 15
-                        let days = Int((value.translation.width / dayWidth).rounded())
-                        translation = .zero
-                        isDragging = false
-                        if minutes != 0 || days != 0 { onMove(minutes, days) }
-                    }
-            )
-            .zIndex(translation == .zero ? 0 : 10)
+            .shadow(color: .black.opacity(isLifted ? 0.25 : 0), radius: 6, y: 3)
+            .animation(.snappy(duration: 0.15), value: isLifted)
+            .pointerOrHeldTouchDrag(minimumDistance: 5) { moved in
+                translation = moved
+                isLifted = true
+                isDragging = true
+            } onEnded: { moved in
+                let minutes = Int((moved.height / hourHeight * 4).rounded()) * 15
+                let days = Int((moved.width / dayWidth).rounded())
+                translation = .zero
+                isLifted = false
+                isDragging = false
+                if minutes != 0 || days != 0 { onMove(minutes, days) }
+            }
+            .zIndex(isLifted ? 10 : 0)
     }
 }
 
@@ -376,22 +428,22 @@ private struct EventBlock: View {
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .overlay(alignment: .bottom) {
             if canEdit {
+                // The bottom edge changes the length. It takes up to a third of the block, so there is
+                // enough of it to find with a fingertip while a short event can still be picked up.
                 Color.clear
-                    .frame(height: 7)
+                    .frame(height: min(12, max(7, shownHeight / 3)))
                     .contentShape(Rectangle())
                     .onHover { inside in
                         if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
                     }
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { resize = $0.translation.height }
-                            .onEnded { _ in
-                                var copy = event
-                                copy.end = resizedEnd
-                                resize = 0
-                                if copy.end != event.end { store.saveEvent(copy) }
-                            }
-                    )
+                    .pointerOrHeldTouchDrag(minimumDistance: 2) { moved in
+                        resize = moved.height
+                    } onEnded: { _ in
+                        var copy = event
+                        copy.end = resizedEnd
+                        resize = 0
+                        if copy.end != event.end { store.saveEvent(copy) }
+                    }
             }
         }
         .contentShape(Rectangle())
@@ -405,6 +457,7 @@ private struct EventBlock: View {
             store.saveEvent(copy)
         })
         .help("\(event.title) · \(DayText.timeRange(event.start, event.end))")
+        .debugFrame(event.id)
     }
 
     /// The end time while the bottom edge is being dragged, snapped to 15 minutes.

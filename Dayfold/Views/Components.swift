@@ -27,7 +27,8 @@ struct CheckCircle: View {
             }
             .frame(width: size, height: size)
             .scaleEffect(isHovering ? 1.12 : 1)
-            .contentShape(Circle())
+            // Easier to hit than it looks, for a fingertip as much as the pointer.
+            .touchTarget(size < 16 ? 5 : 7)
             .animation(.spring(duration: 0.28, bounce: 0.45), value: isDone)
             .animation(.easeOut(duration: 0.12), value: isHovering)
         }

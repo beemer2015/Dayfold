@@ -185,7 +185,7 @@ struct DayPlanSheet: View {
                             Button {
                                 chosen.remove(task.id)
                             } label: {
-                                Image(systemName: "minus.circle").foregroundStyle(.secondary)
+                                Image(systemName: "minus.circle").foregroundStyle(.secondary).touchTarget(7)
                             }
                             .buttonStyle(.plain)
                             .help("Leave this task out of the plan")

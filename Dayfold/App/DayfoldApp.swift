@@ -61,6 +61,8 @@ struct DayfoldApp: App {
         AppDelegate.usesGlobalShortcut = isLive
         // `--widget-feed` lets a demo run write the widgets' snapshot too, for checking the hand-off.
         if isLive || arguments.contains("--widget-feed") { WidgetFeed.shared.start(store: store, isDemo: !isLive) }
+        // Only a normal launch puts anything in Spotlight: sample and test data stay out of it.
+        if isLive { SpotlightIndex.shared.start(store: store) }
         let focus = FocusTimer(store: store, defaults: isLive ? .standard : nil)
         if isLive { focus.onFinish = FocusAlert.post }
         _focus = State(initialValue: focus)
@@ -105,9 +107,13 @@ struct DayfoldApp: App {
                     app.selection = .notes
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                TemplateMenu(store: store, app: app)
                 Divider()
                 Button("Plan My Day…") { app.showDayPlan = true }
                     .keyboardShortcut("p", modifiers: [.command, .shift])
+                Divider()
+                Button("Print or Save as PDF…") { app.showPrint = true }
+                    .keyboardShortcut("p", modifiers: .command)
             }
             CommandMenu("Go") {
                 Button("Today") { app.selection = .today }.keyboardShortcut("1", modifiers: .command)
@@ -156,6 +162,7 @@ struct DayfoldApp: App {
 /// state macOS tried to restore.
 private struct MenuBarLabel: View {
     @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app: AppState?
     @Environment(\.openWindow) private var openWindow
     @AppStorage("menuBarShowsCount") private var showsCount = true
     @Environment(VoiceNotes.self) private var voice: VoiceNotes?
@@ -177,6 +184,13 @@ private struct MenuBarLabel: View {
             }
         }
         .accessibilityLabel(remaining == 1 ? "Dayfold, 1 task left today" : "Dayfold, \(remaining) tasks left today")
+        .onReceive(NotificationCenter.default.publisher(for: .openSpotlightResult)) { note in
+            guard let identifier = note.object as? String, let app else { return }
+            DockPresence.shared.show()
+            openWindow(id: "main")
+            NSApp.activate(ignoringOtherApps: true)
+            app.open(spotlightIdentifier: identifier, store: store)
+        }
         .task {
             try? await Task.sleep(for: .milliseconds(400))
             let hasPlannerWindow = NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible }

@@ -1,6 +1,12 @@
 #if DEBUG
 import AppKit
+import CoreSpotlight
 import SwiftUI
+
+extension Notification.Name {
+    /// Asks the menu bar panel to open or close its month, exactly as its own button does.
+    static let debugToggleMenuBarMonth = Notification.Name("DayfoldDebugToggleMenuBarMonth")
+}
 
 /// Development aid for checking screens by eye: `Dayfold --demo --scene calendar-week` opens straight
 /// into a named state. Add `--light` or `--dark` to force an appearance.
@@ -9,6 +15,8 @@ enum DebugScenes {
     private static var previewWindow: NSWindow?
     /// The app's focus timer, for the scenes that start one.
     static var focus: FocusTimer?
+    /// Where the calendar's blocks sit in the window, by event or task.
+    static var frames: [String: CGRect] = [:]
 
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
@@ -92,6 +100,58 @@ enum DebugScenes {
             fflush(stdout)
         case "menubar":
             showMenuBarPreview(store: store, app: app)
+        case "menubar-real":
+            // Opens the real panel from the menu bar item, then opens and closes its month four times,
+            // so the animation can be watched from outside.
+            func buttons(in view: NSView?) -> [NSButton] {
+                guard let view else { return [] }
+                return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons(in: $0) }
+            }
+            func panelWindow() -> NSWindow? {
+                NSApp.windows.first { $0.isVisible && $0.frame.width < 400 && $0.frame.height > 300 && !$0.className.contains("StatusBar") }
+            }
+            // The menu bar item answers a real press, so one is made up and handed to its window.
+            if let window = NSApp.windows.first(where: { $0.className.contains("StatusBar") && !buttons(in: $0.contentView).isEmpty }),
+               let button = buttons(in: window.contentView).first {
+                let point = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+                func press(_ kind: NSEvent.EventType) -> NSEvent? {
+                    NSEvent.mouseEvent(
+                        with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: kind == .leftMouseDown ? 1 : 0
+                    )
+                }
+                // The button follows the mouse until it is let go, so the release is queued first.
+                if let down = press(.leftMouseDown), let up = press(.leftMouseUp) {
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { NSApp.postEvent(up, atStart: false) }
+                    button.mouseDown(with: down)
+                }
+                try? await Task.sleep(for: .milliseconds(800))
+                print("OPENED-BY mouse=\(panelWindow() != nil)")
+                if panelWindow() == nil, let action = button.action {
+                    NSApp.sendAction(action, to: button.target, from: button)
+                    try? await Task.sleep(for: .milliseconds(800))
+                    print("OPENED-BY action=\(panelWindow() != nil) action=\(action)")
+                }
+            }
+            try? await Task.sleep(for: .milliseconds(700))
+            // If the real panel would not open, the same view in a plain window stands in for it.
+            if panelWindow() == nil {
+                showMenuBarPreview(store: store, app: app)
+                try? await Task.sleep(for: .milliseconds(800))
+                print("USING stand-in window")
+            }
+            let panel = panelWindow() ?? previewWindow
+            print("PANEL \(panel?.windowNumber ?? -1) \(panel?.className ?? "none")")
+            fflush(stdout)
+            try? await Task.sleep(for: .milliseconds(1500))
+            for round in 1...4 {
+                print("TOGGLE \(round) \(Date().timeIntervalSince1970) height \(Int(panel?.frame.height ?? 0))")
+                fflush(stdout)
+                NotificationCenter.default.post(name: .debugToggleMenuBarMonth, object: nil)
+                try? await Task.sleep(for: .milliseconds(1500))
+            }
+            print("END height \(Int(panel?.frame.height ?? 0))")
+            fflush(stdout)
         case let name where name.hasPrefix("voice"):
             await VoiceDebug.apply(scene: name, store: store, app: app)
         case "assistant":
@@ -153,6 +213,94 @@ enum DebugScenes {
             app.calendarMode = .week
             try? await Task.sleep(for: .milliseconds(2400))
             app.stepCalendar(1)
+        case "print-day", "print-week", "print-review":
+            // Writes the page as a PDF where it can be looked at, and opens the sheet for a picture.
+            let kind: PrintKind = arguments[index + 1] == "print-day" ? .day : arguments[index + 1] == "print-week" ? .week : .review
+            app.selection = kind == .review ? .review : kind == .week ? .upcoming : .today
+            let paper = PrintRenderer.paperSize
+            let data = PrintRenderer.pdf(of: PrintRenderer.page(kind, date: Date(), store: store, size: paper), size: paper)
+            // Printed as text: the app's sandbox keeps its files where nothing outside can read them.
+            print("PRINT \(data?.count ?? 0) bytes paper \(Int(paper.width))x\(Int(paper.height))")
+            print("PDF64 \(data?.base64EncodedString() ?? "")")
+            fflush(stdout)
+            app.showPrint = true
+        case "spotlight":
+            // Hands the sample plans to Spotlight under a throwaway domain, asks Spotlight for one of
+            // them, follows the result back into the app, and takes everything out again.
+            let entries = SpotlightIndex.entries(
+                tasks: store.tasks, events: store.events, notes: store.notes,
+                folderName: { store.folder($0)?.name }, calendarName: { store.calendar($0)?.name }
+            )
+            let domain = "dayfold.debug"
+            let items = entries.map { entry -> CSSearchableItem in
+                let item = SpotlightIndex.item(entry)
+                item.domainIdentifier = domain
+                item.uniqueIdentifier = "debug-" + entry.identifier
+                return item
+            }
+            let index = CSSearchableIndex.default()
+            do {
+                try await index.indexSearchableItems(items)
+                print("SPOTLIGHT indexed \(items.count) of kinds \(Set(entries.map(\.kind.rawValue)).sorted())")
+                var found: [String] = []
+                for attempt in 1...10 where found.isEmpty {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    let context = CSSearchQueryContext()
+                    context.fetchAttributes = ["title", "contentDescription"]
+                    let query = CSSearchQuery(queryString: "title == \"*car insurance*\"c", queryContext: context)
+                    for try await result in query.results {
+                        found.append("\(result.item.uniqueIdentifier) | \(result.item.attributeSet.contentDescription ?? "")")
+                    }
+                    if !found.isEmpty { print("SPOTLIGHT found on attempt \(attempt): \(found)") }
+                }
+                if found.isEmpty { print("SPOTLIGHT nothing found") }
+                if let identifier = found.first?.components(separatedBy: " | ").first?.replacingOccurrences(of: "debug-", with: "") {
+                    let opened = app.open(spotlightIdentifier: identifier, store: store)
+                    print("SPOTLIGHT opened=\(opened) selection=\(String(describing: app.selection)) task=\(store.task(app.selectedTaskID)?.title ?? "none")")
+                }
+                try await index.deleteSearchableItems(withDomainIdentifiers: [domain])
+                print("SPOTLIGHT cleaned up")
+            } catch {
+                print("SPOTLIGHT error \(error)")
+            }
+            fflush(stdout)
+        case "templates":
+            app.selection = .folder("folder-home")
+            app.openTemplates(store.templates.first?.id)
+        case "template-used":
+            app.selection = .tasks
+            if let template = store.templates.first { TemplateMenu.use(template, store: store, app: app, folderID: nil) }
+        case "calendar-drag":
+            // Moves a calendar block an hour later by hand, to prove the pointer still picks blocks up.
+            app.selection = .calendar
+            app.calendarMode = .week
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }),
+                  let content = window.contentView else { break }
+            let visible = frames.filter { $0.value.minY > 200 && $0.value.maxY < content.bounds.height - 80 && $0.value.height > 30 }
+            guard let (id, frame) = visible.min(by: { $0.value.minY < $1.value.minY }),
+                  let before = store.events.first(where: { $0.id == id }) else {
+                print("DRAG no block on screen (\(frames.count) known)"); fflush(stdout); break
+            }
+            func mouse(_ kind: NSEvent.EventType, dy: CGFloat) {
+                let point = CGPoint(x: frame.midX, y: content.bounds.height - (frame.minY + 8) - dy)
+                if let event = NSEvent.mouseEvent(
+                    with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ) { NSApp.postEvent(event, atStart: false) }
+            }
+            mouse(.leftMouseDown, dy: 0)
+            for step in 1...9 {
+                try? await Task.sleep(for: .milliseconds(40))
+                mouse(.leftMouseDragged, dy: CGFloat(step) * 6)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            print("DRAG lifted frame \(frames[id].map { Int($0.minY) } ?? -1) from \(Int(frame.minY))")
+            mouse(.leftMouseUp, dy: 54)
+            try? await Task.sleep(for: .milliseconds(500))
+            let after = store.events.first { $0.id == id }
+            print("DRAG \(before.title): \(DayText.time(before.start)) -> \(after.map { DayText.time($0.start) } ?? "gone")")
+            fflush(stdout)
         case "repeat-editor":
             app.selection = .calendar
             app.editingEvent = store.events.first { $0.isRepeating }

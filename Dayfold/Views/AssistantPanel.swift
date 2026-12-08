@@ -46,7 +46,7 @@ struct AssistantPanel: View {
             Button {
                 assistant.clear()
             } label: {
-                Image(systemName: "square.and.pencil")
+                Image(systemName: "square.and.pencil").touchTarget()
             }
             .buttonStyle(.borderless)
             .help("Start a new chat")

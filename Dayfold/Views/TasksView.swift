@@ -204,7 +204,7 @@ struct TaskDetailView: View {
                         Button {
                             draft.subtasks.removeAll { $0.id == subtask.id }
                         } label: {
-                            Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary).touchTarget(7)
                         }
                         .buttonStyle(.plain)
                         .help("Remove step")

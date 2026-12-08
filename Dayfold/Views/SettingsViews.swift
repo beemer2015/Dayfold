@@ -104,6 +104,7 @@ struct GeneralSettingsPane: View {
     @AppStorage("menuBarShowsCount") private var menuBarShowsCount = true
     @AppStorage(CaptureShortcut.defaultsKey) private var captureShortcut = CaptureShortcut.standard.rawValue
     @State private var opensAtLogin = LoginItem.isEnabled
+    @State private var inSpotlight = SpotlightIndex.isEnabled
     @State private var loginProblem: String?
     @State private var shortcutProblem: String?
     /// Demo runs never touch login items or the system-wide shortcut.
@@ -129,6 +130,15 @@ struct GeneralSettingsPane: View {
             }
             Section("Menu bar") {
                 Toggle("Show how many tasks are left today", isOn: $menuBarShowsCount)
+            }
+            Section("Spotlight") {
+                Toggle("Find tasks, events and notes in Spotlight", isOn: $inSpotlight)
+                    .onChange(of: inSpotlight) { _, wanted in
+                        if !isDemo { SpotlightIndex.shared.setEnabled(wanted) }
+                    }
+                Text("Spotlight's index stays on this Mac. Turn this off and Dayfold takes its items out again.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             NotesSettingsSection()
             Section("Events and tasks") {

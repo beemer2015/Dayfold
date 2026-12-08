@@ -43,6 +43,8 @@ struct SavedState: Codable {
     var hiddenCalendarIDs: Set<String>?
     /// Finished focus sessions. Optional so older files still load.
     var focusSessions: [FocusSession]?
+    /// Reusable sets of tasks. Optional so older files still load.
+    var templates: [TaskTemplate]?
 }
 
 /// A brief message shown at the bottom of the window, optionally with Undo.
@@ -68,6 +70,8 @@ final class PlannerStore {
     var habits: [Habit] = []
     /// Finished focus sessions, oldest first.
     var focusSessions: [FocusSession] = []
+    /// Reusable sets of tasks, in the order they were made.
+    var templates: [TaskTemplate] = []
     /// nil until the person has chosen where to keep their plans.
     var mode: StorageMode?
     var errorMessage: String?
@@ -119,6 +123,7 @@ final class PlannerStore {
         notes = state.notes
         habits = state.habits
         focusSessions = state.focusSessions ?? []
+        templates = state.templates ?? []
         taskMeta = state.taskMeta
         hiddenCalendarIDs = state.hiddenCalendarIDs ?? []
         stash = state.local
@@ -185,6 +190,7 @@ final class PlannerStore {
         notes = sample.notes
         habits = sample.habits
         focusSessions = sample.focusSessions ?? []
+        templates = sample.templates ?? []
         mode = .local
         showLocal()
         persist()
@@ -749,7 +755,7 @@ final class PlannerStore {
         if !isApple { syncStash() }
         return SavedState(
             mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
-            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates
         )
     }
 
@@ -770,6 +776,7 @@ final class PlannerStore {
         habits = state.habits
         // A backup made before focus sessions existed says nothing about them, so those here are kept.
         if let sessions = state.focusSessions { focusSessions = sessions }
+        if let saved = state.templates { templates = saved }
         taskMeta.merge(state.taskMeta) { _, restored in restored }
         if isApple {
             scheduleAppleReload()
@@ -805,6 +812,76 @@ final class PlannerStore {
         persist()
     }
 
+    // MARK: Templates
+
+    func template(_ id: UUID?) -> TaskTemplate? { templates.first { $0.id == id } }
+
+    /// Adds a template, or replaces the one with the same identifier.
+    func saveTemplate(_ template: TaskTemplate) {
+        if let index = templates.firstIndex(where: { $0.id == template.id }) {
+            templates[index] = template
+        } else {
+            templates.append(template)
+        }
+        persist()
+    }
+
+    func deleteTemplate(_ id: UUID) {
+        guard let index = templates.firstIndex(where: { $0.id == id }) else { return }
+        let removed = templates.remove(at: index)
+        persist()
+        announce("Deleted the template “\(removed.name)”", symbol: "trash") { [weak self] in
+            guard let self else { return }
+            self.templates.insert(removed, at: min(index, self.templates.count))
+            self.persist()
+        }
+    }
+
+    /// Keeps these tasks as a template, under a name no other template has.
+    @discardableResult
+    func saveAsTemplate(_ source: [PlannerTask], name: String) -> TaskTemplate? {
+        guard !source.isEmpty else { return nil }
+        let base = name.trimmingCharacters(in: .whitespaces).isEmpty ? "Untitled template" : name.trimmingCharacters(in: .whitespaces)
+        var unique = base
+        var count = 2
+        while templates.contains(where: { $0.name.caseInsensitiveCompare(unique) == .orderedSame }) {
+            unique = "\(base) \(count)"
+            count += 1
+        }
+        let template = TaskTemplate.from(source, name: unique)
+        templates.append(template)
+        persist()
+        announce("Saved the template “\(unique)”", symbol: "square.on.square") { [weak self] in
+            self?.templates.removeAll { $0.id == template.id }
+            self?.persist()
+        }
+        return template
+    }
+
+    /// Makes a template's tasks in a folder. One Undo takes them all away again.
+    @discardableResult
+    func useTemplate(_ id: UUID, folderID: String? = nil, due: Date? = nil) -> [String] {
+        guard let template = template(id) else { return [] }
+        let target = folder(folderID) ?? folder(defaultFolderID)
+        let created = template.tasks(folderID: target?.id ?? defaultFolderID, due: due).compactMap { saveTask($0)?.id }
+        guard !created.isEmpty else { return [] }
+        let count = "\(created.count) \(created.count == 1 ? "task" : "tasks")"
+        let place = target.map { " to \($0.name)" } ?? ""
+        announce("Added \(count) from “\(template.name)”\(place)", symbol: "square.on.square") { [weak self] in
+            guard let self else { return }
+            for taskID in created {
+                guard let task = self.task(taskID) else { continue }
+                if self.isApple {
+                    do { try self.apple.delete(task) } catch { self.report(error); continue }
+                    self.taskMeta[taskID] = nil
+                }
+                self.tasks.removeAll { $0.id == taskID }
+            }
+            self.persist()
+        }
+        return created
+    }
+
     // MARK: Focus
 
     /// Records a finished (or cut short) focus session.
@@ -830,7 +907,7 @@ final class PlannerStore {
         if !isApple { syncStash() }
         pendingState = SavedState(
             mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
-            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates
         )
         saveWork?.cancel()
         saveWork = Task { [weak self] in

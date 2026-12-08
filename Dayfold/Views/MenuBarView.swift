@@ -9,10 +9,17 @@ struct MenuBarView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var selectedDay = Date().startOfDay
     @State private var month = Date()
+    /// How tall the day's agenda wants to be; the panel gives it that, up to a limit.
+    @State private var agendaHeight: CGFloat = 120
+    /// The most the agenda may take. Less on a small or zoomed display, so the panel never runs off
+    /// the bottom of the screen with the month open.
+    private var agendaLimit: CGFloat {
+        (NSScreen.main?.visibleFrame.height ?? 900) < 860 ? 150 : 236
+    }
 
     var body: some View {
         TimelineView(.everyMinute) { timeline in
-            let now = timeline.date
+            let now = DebugClock.now ?? timeline.date
             VStack(alignment: .leading, spacing: 0) {
                 header(now: now)
                     .padding(.horizontal, 14)
@@ -24,6 +31,7 @@ struct MenuBarView: View {
                     .padding(.vertical, 10)
                 Divider()
                 agenda(now: now)
+                PanelHabits(day: selectedDay)
                 Divider()
                 QuickEntryField(placeholder: "Add to \(dayName.lowercased())…", defaultDay: selectedDay, startsFocused: true)
                     .padding(12)
@@ -85,7 +93,7 @@ struct MenuBarView: View {
             Button {
                 openMain {}
             } label: {
-                Image(systemName: "macwindow")
+                Image(systemName: "macwindow").touchTarget()
             }
             .buttonStyle(.borderless)
             .help("Open Dayfold")
@@ -112,6 +120,10 @@ struct MenuBarView: View {
         let overdue = isToday ? store.overdueTasks : []
         let tasks = store.tasks(on: selectedDay)
         let nextID = isToday ? events.first { !$0.isAllDay && $0.start > now }?.id : nil
+        // A line marks where the day has got to, when something is behind it and something still ahead.
+        let isBetweenEvents = isToday && nextID != nil
+            && events.contains { !$0.isAllDay && $0.end <= now }
+            && !events.contains { !$0.isAllDay && $0.start <= now && now < $0.end }
 
         return ScrollView {
             VStack(alignment: .leading, spacing: 1) {
@@ -132,6 +144,7 @@ struct MenuBarView: View {
                     EmptyHint(text: "Nothing planned.", symbol: "sparkles")
                 }
                 ForEach(events) { event in
+                    if isBetweenEvents, event.id == nextID { NowMarker(now: now) }
                     PanelEventRow(event: event, now: now, isToday: isToday, isNext: event.id == nextID) {
                         openMain { app.editingEvent = event }
                     }
@@ -148,8 +161,11 @@ struct MenuBarView: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 10)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { agendaHeight = $0 }
         }
-        .frame(height: 230)
+        // As tall as the day needs and no taller, so a quiet day does not leave a gap; a full one scrolls.
+        .frame(height: min(agendaLimit, max(72, agendaHeight)))
+        .animation(.smooth(duration: 0.2), value: agendaHeight)
     }
 
     private func reveal(_ task: PlannerTask) {
@@ -184,17 +200,19 @@ struct MenuBarView: View {
                 openSettings()
                 NSApp.activate(ignoringOtherApps: true)
             } label: {
-                Image(systemName: "gearshape")
+                Image(systemName: "gearshape").touchTarget(7)
             }
             .buttonStyle(.borderless)
             .help("Settings")
+            .padding(.trailing, 6)
             Button {
                 NSApp.terminate(nil)
             } label: {
-                Image(systemName: "power")
+                Image(systemName: "power").touchTarget(7)
             }
             .buttonStyle(.borderless)
             .help("Quit Dayfold")
+            .padding(.trailing, 4)
         }
     }
 
@@ -226,8 +244,11 @@ private struct MiniMonth: View {
     @Environment(PlannerStore.self) private var store
     @Binding var month: Date
     @Binding var selectedDay: Date
-    /// The panel shows one week until the month is asked for; the choice is remembered.
-    @AppStorage("menuBarShowsMonth") private var showsMonth = false
+    /// The panel shows one week until the month is asked for; the choice is remembered. It is plain
+    /// view state, saved by hand: a value read straight from the defaults stops animating after its
+    /// first change, so the month would open and close with a jump.
+    @State private var showsMonth = UserDefaults.standard.bool(forKey: MiniMonth.showsMonthKey)
+    private static let showsMonthKey = "menuBarShowsMonth"
 
     var body: some View {
         let calendar = Calendar.current
@@ -240,10 +261,7 @@ private struct MiniMonth: View {
         VStack(spacing: 3) {
             HStack(spacing: 4) {
                 Button {
-                    withAnimation(.smooth(duration: 0.25)) {
-                        showsMonth.toggle()
-                        month = selectedDay
-                    }
+                    toggleMonth()
                 } label: {
                     HStack(spacing: 4) {
                         Text(title.formatted(.dateTime.month(.wide).year()))
@@ -259,14 +277,14 @@ private struct MiniMonth: View {
                 .buttonStyle(.plain)
                 .help(showsMonth ? "Show one week" : "Show the whole month")
                 Spacer()
-                Button { step(-1) } label: { Image(systemName: "chevron.left") }
+                Button { step(-1) } label: { Image(systemName: "chevron.left").touchTarget(7) }
                     .help(showsMonth ? "Previous month" : "Previous week")
                 Button("Today") {
                     month = Date()
                     selectedDay = Date().startOfDay
                 }
                 .font(.caption)
-                Button { step(1) } label: { Image(systemName: "chevron.right") }
+                Button { step(1) } label: { Image(systemName: "chevron.right").touchTarget(7) }
                     .help(showsMonth ? "Next month" : "Next week")
             }
             .buttonStyle(.borderless)
@@ -293,6 +311,17 @@ private struct MiniMonth: View {
             }
             .periodNudge(gridStart, mode: showsMonth)
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: .debugToggleMenuBarMonth)) { _ in toggleMonth() }
+        #endif
+    }
+
+    private func toggleMonth() {
+        withAnimation(.smooth(duration: 0.25)) {
+            showsMonth.toggle()
+            month = selectedDay
+        }
+        UserDefaults.standard.set(showsMonth, forKey: Self.showsMonthKey)
     }
 
     private func dayCell(_ day: Date, inMonth: Bool) -> some View {
@@ -341,6 +370,80 @@ private struct MiniMonth: View {
 }
 
 // MARK: - Rows
+
+/// The line across today's agenda at the present moment.
+private struct NowMarker: View {
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(DayText.time(now))
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+                .foregroundStyle(Color.appAccent)
+                .frame(width: 58, alignment: .trailing)
+            Circle().fill(Color.appAccent).frame(width: 5, height: 5)
+            Rectangle().fill(Color.appAccent).frame(height: 1)
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Now, \(DayText.time(now))")
+    }
+}
+
+/// The day's habits as a row of small buttons, to tick off without opening the window.
+private struct PanelHabits: View {
+    @Environment(PlannerStore.self) private var store
+    let day: Date
+
+    var body: some View {
+        // Habits are for today and the days already lived; a day still to come has nothing to tick.
+        if !store.habits.isEmpty, day <= Date().startOfDay {
+            let done = store.habits.filter { $0.isDone(on: day) }.count
+            VStack(alignment: .leading, spacing: 6) {
+                Divider()
+                HStack {
+                    Text("HABITS")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(done) of \(store.habits.count)")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .contentTransition(.numericText())
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                FlowLayout(spacing: 6) {
+                    ForEach(store.habits) { habit in
+                        let isDone = habit.isDone(on: day)
+                        Button {
+                            withAnimation(.snappy(duration: 0.25)) { store.toggleHabit(habit.id, on: day) }
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: isDone ? "checkmark.circle.fill" : habit.symbol)
+                                    .contentTransition(.symbolEffect(.replace))
+                                Text(habit.name).lineLimit(1)
+                            }
+                            .font(.caption)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(isDone ? Color.white : habit.color)
+                            .background(isDone ? habit.color : habit.color.opacity(0.13), in: Capsule())
+                            .touchTarget(3)
+                        }
+                        .buttonStyle(.plain)
+                        .help(isDone ? "Done — click to undo" : "Mark as done")
+                        .accessibilityLabel("\(habit.name), \(isDone ? "done" : "not done")")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 10)
+            }
+        }
+    }
+}
 
 private struct PanelEventRow: View {
     @Environment(PlannerStore.self) private var store

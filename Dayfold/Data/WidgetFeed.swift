@@ -20,9 +20,27 @@ extension WidgetSnapshot {
                 colorHex: store.folder(task.folderID)?.colorHex ?? "#0E9C8F"
             )
         }
+        let habits = store.habits.map { habit in
+            HabitItem(
+                id: habit.id.uuidString, name: habit.name, symbol: habit.symbol, colorHex: habit.colorHex,
+                isDone: habit.isDone(on: now), streak: habit.streak(asOf: now)
+            )
+        }
+        // The week ahead's first few timed events, for when today's are all behind us.
+        var later: [Event] = []
+        for offset in 1...7 where later.count < 4 {
+            for event in store.events(on: now.startOfDay.addingDays(offset)) where !event.isAllDay && later.count < 4 {
+                guard !later.contains(where: { $0.id == event.id }) else { continue }
+                later.append(Event(
+                    id: event.id, title: event.title.isEmpty ? "Untitled" : event.title, start: event.start, end: event.end,
+                    isAllDay: false, colorHex: store.calendar(event.calendarID)?.colorHex ?? "#0E9C8F"
+                ))
+            }
+        }
         return WidgetSnapshot(
             day: now.startOfDay, events: events, tasks: tasks,
-            habitsDone: store.habits.filter { $0.isDone(on: now) }.count, habitsTotal: store.habits.count, accent: accent
+            habitsDone: store.habits.filter { $0.isDone(on: now) }.count, habitsTotal: store.habits.count, accent: accent,
+            habits: habits, later: later
         )
     }
 }
@@ -36,6 +54,7 @@ final class WidgetFeed {
     /// Where the snapshot goes. Demo runs write a separate file and leave the real widgets alone.
     private var fileURL = WidgetSnapshot.fileURL
     private var requestsURL = WidgetToggle.fileURL
+    private var habitRequestsURL = WidgetHabitToggle.fileURL
     private var reloadsWidgets = true
     private var lastWritten: WidgetSnapshot?
     private var pending: Task<Void, Never>?
@@ -48,6 +67,7 @@ final class WidgetFeed {
         if isDemo {
             fileURL = WidgetSnapshot.folder.appendingPathComponent("demo.json")
             requestsURL = WidgetSnapshot.folder.appendingPathComponent("demo-pending.json")
+            habitRequestsURL = WidgetSnapshot.folder.appendingPathComponent("demo-pending-habits.json")
             reloadsWidgets = false
         }
         // A new day, or a change of accent colour, also changes what the widgets should show.
@@ -79,13 +99,31 @@ final class WidgetFeed {
     /// Carries out what was ticked off in a widget, then puts the widgets back in step with the planner.
     private func applyRequests() {
         guard let store else { return }
+        var applied = false
+        let habitRequests = WidgetHabitToggle.pending(at: habitRequestsURL)
+        if !habitRequests.isEmpty {
+            WidgetHabitToggle.clear(at: habitRequestsURL)
+            Self.apply(habitRequests, to: store)
+            applied = true
+        }
         let requests = WidgetToggle.pending(at: requestsURL)
         // Tasks from Apple Reminders arrive a moment after launch; wait for them rather than lose the request.
-        guard !requests.isEmpty, !store.tasks.isEmpty else { return }
-        WidgetToggle.clear(at: requestsURL)
-        Self.apply(requests, to: store)
+        if !requests.isEmpty, !store.tasks.isEmpty {
+            WidgetToggle.clear(at: requestsURL)
+            Self.apply(requests, to: store)
+            applied = true
+        }
+        guard applied else { return }
         lastWritten = nil
         schedule()
+    }
+
+    static func apply(_ requests: [WidgetHabitToggle], to store: PlannerStore) {
+        for request in requests {
+            guard let habit = store.habits.first(where: { $0.id.uuidString == request.habitID }),
+                  habit.isDone(on: request.day) != request.isDone else { continue }
+            store.toggleHabit(habit.id, on: request.day)
+        }
     }
 
     static func apply(_ requests: [WidgetToggle], to store: PlannerStore) {

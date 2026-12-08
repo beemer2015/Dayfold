@@ -6,7 +6,9 @@ struct SidebarMonth: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
     @State private var month = Date()
-    @AppStorage("sidebarMonthShown") private var isShown = true
+    /// Plain view state saved by hand, so opening and closing animates every time (see `MiniMonth`).
+    @State private var isShown = UserDefaults.standard.object(forKey: SidebarMonth.shownKey) as? Bool ?? true
+    private static let shownKey = "sidebarMonthShown"
 
     var body: some View {
         let calendar = Calendar.current
@@ -20,6 +22,7 @@ struct SidebarMonth: View {
             HStack(spacing: 2) {
                 Button {
                     withAnimation(.smooth(duration: 0.25)) { isShown.toggle() }
+                    UserDefaults.standard.set(isShown, forKey: Self.shownKey)
                 } label: {
                     HStack(spacing: 4) {
                         Text(month.formatted(.dateTime.month(.wide).year()))
@@ -41,9 +44,9 @@ struct SidebarMonth: View {
                             .font(.caption)
                             .help("Back to this month")
                     }
-                    Button { step(-1) } label: { Image(systemName: "chevron.left") }
+                    Button { step(-1) } label: { Image(systemName: "chevron.left").touchTarget(7) }
                         .help("Previous month")
-                    Button { step(1) } label: { Image(systemName: "chevron.right") }
+                    Button { step(1) } label: { Image(systemName: "chevron.right").touchTarget(7) }
                         .help("Next month")
                 }
             }

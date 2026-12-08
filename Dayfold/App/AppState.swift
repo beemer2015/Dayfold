@@ -45,6 +45,16 @@ final class AppState {
 
     /// The "Plan my day" sheet.
     var showDayPlan = false
+    /// The print and PDF sheet.
+    var showPrint = false
+    /// The templates sheet, and the template it opens on.
+    var showTemplates = false
+    var selectedTemplateID: UUID?
+
+    func openTemplates(_ id: UUID? = nil) {
+        if let id { selectedTemplateID = id }
+        showTemplates = true
+    }
 
     var showQuickAdd = false
     var quickAddKind: ParsedEntry.Kind?

@@ -73,10 +73,12 @@ struct RootView: View {
                             app.selectedNoteID = store.addNote().id
                             app.selection = .notes
                         }
+                        Divider()
+                        TemplateMenu(store: store, app: app)
                     } label: {
                         Label("New", systemImage: "plus")
                     }
-                    .help("New task, event or note")
+                    .help("New task, event, note, or tasks from a template")
                 }
                 }
         }
@@ -117,6 +119,12 @@ struct RootView: View {
         }
         .sheet(isPresented: $app.showDayPlan) {
             DayPlanSheet()
+        }
+        .sheet(isPresented: $app.showTemplates) {
+            TemplatesSheet()
+        }
+        .sheet(isPresented: $app.showPrint) {
+            PrintSheet()
         }
         .sheet(isPresented: .constant(store.mode == nil)) {
             OnboardingView()
@@ -210,6 +218,14 @@ struct SidebarView: View {
                     .tag(SidebarItem.folder(folder.id))
                     .dropDestination(for: String.self) { items, _ in
                         _ = moveTasks(items, to: folder)
+                    }
+                    .contextMenu {
+                        TemplateMenu(store: store, app: app, folderID: folder.id)
+                        Button("Save as Template", systemImage: "square.on.square") {
+                            let open = store.tasks.filter { $0.folderID == folder.id && !$0.isDone }
+                            if let template = store.saveAsTemplate(open, name: folder.name) { app.openTemplates(template.id) }
+                        }
+                        .disabled(store.openTaskCount(folderID: folder.id) == 0)
                     }
                 }
             }

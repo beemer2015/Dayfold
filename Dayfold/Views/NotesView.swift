@@ -34,7 +34,7 @@ struct NotesView: View {
                     Button {
                         app.selectedNoteID = store.addNote().id
                     } label: {
-                        Image(systemName: "square.and.pencil")
+                        Image(systemName: "square.and.pencil").touchTarget(6)
                     }
                     .help("New note")
                     Menu {
@@ -184,6 +184,7 @@ private struct NoteEditor: View {
                 } label: {
                     Image(systemName: draft.isFavorite ? "star.fill" : "star")
                         .foregroundStyle(draft.isFavorite ? Color.yellow : Color.secondary)
+                        .touchTarget()
                 }
                 .buttonStyle(.plain)
                 .help(draft.isFavorite ? "Remove from favourites" : "Add to favourites")

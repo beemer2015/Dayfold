@@ -136,12 +136,30 @@ enum SampleData {
             focused("File expenses", -9, 9, 25), focused("Reply to landlord", 0, 8, 25),
         ]
 
+        let templates = [
+            TaskTemplate(name: "Trip packing", items: [
+                .init(title: "Pack clothes", steps: ["Check the forecast", "Shoes", "Something warm"], estimate: 30),
+                .init(title: "Pack toiletries", steps: ["Toothbrush", "Sunscreen", "Medication"], estimate: 15),
+                .init(title: "Charge and pack electronics", steps: ["Phone charger", "Headphones", "Travel adapter"]),
+                .init(title: "Check passports and tickets", priority: .high, tags: ["travel"]),
+                .init(title: "Empty the fridge and take out the bins"),
+                .init(title: "Water the plants"),
+            ]),
+            TaskTemplate(name: "Weekly reset", items: [
+                .init(title: "Clear the inbox to zero", estimate: 30),
+                .init(title: "Review next week's calendar", estimate: 15),
+                .init(title: "Plan meals and write the shopping list", steps: ["Check the cupboards", "Order groceries"]),
+                .init(title: "Tidy the desk"),
+            ]),
+        ]
+
         return SavedState(
             mode: .local,
             local: Collections(events: events, tasks: tasks, folders: [inbox, workList, home, errands], calendars: [personal, work, family]),
             notes: notes,
             habits: habits,
-            focusSessions: focusSessions
+            focusSessions: focusSessions,
+            templates: templates
         )
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import CoreSpotlight
 
 /// The few things that need the app to have finished launching: the system-wide shortcut, and
 /// starting quietly when macOS opened Dayfold at login.
@@ -22,5 +23,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             GlobalHotKey.shared.onPress = { QuickCapturePanel.shared.toggle() }
             GlobalHotKey.shared.apply(.current)
         }
+    }
+
+    /// A Dayfold result was chosen in Spotlight. The menu bar item, which is always there, opens the
+    /// planner on it.
+    func application(
+        _ application: NSApplication, continue userActivity: NSUserActivity,
+        restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void
+    ) -> Bool {
+        guard userActivity.activityType == CSSearchableItemActionType,
+              let identifier = userActivity.userInfo?[CSSearchableItemActivityIdentifier] as? String else { return false }
+        NotificationCenter.default.post(name: .openSpotlightResult, object: identifier)
+        return true
     }
 }

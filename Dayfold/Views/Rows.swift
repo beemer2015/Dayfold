@@ -126,6 +126,9 @@ struct TaskRow: View {
                 }
             }
         }
+        Button("Save as Template") {
+            if let template = store.saveAsTemplate([task], name: task.title) { app.openTemplates(template.id) }
+        }
         Divider()
         Button("Delete", role: .destructive) {
             if app.selectedTaskID == task.id { app.selectedTaskID = nil }
