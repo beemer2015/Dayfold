@@ -435,11 +435,18 @@ final class PlannerStore {
     /// The ticked-off records a repeating task has left behind. Each time one is ticked, the ticked
     /// one stays as a record of that day (without its repeat) and a fresh one takes its place, here
     /// and in Apple Reminders alike. Nothing links them but the name and the list they share.
+    ///
+    /// For a record itself, these are its fellow records, but only once the task they came from is
+    /// gone (deleted here earlier, or on the phone, where finished reminders are hidden and so get
+    /// left behind). While that task is still around, deleting one record removes just that one.
     func tickedCopies(of task: PlannerTask) -> [PlannerTask] {
-        guard task.repeatRule != nil else { return [] }
-        return tasks.filter {
-            $0.id != task.id && $0.isDone && $0.repeatRule == nil && $0.folderID == task.folderID && $0.title == task.title
+        func isAlike(_ other: PlannerTask) -> Bool {
+            other.id != task.id && other.folderID == task.folderID && other.title == task.title
         }
+        if task.repeatRule == nil {
+            guard task.isDone, !tasks.contains(where: { isAlike($0) && !$0.isDone }) else { return [] }
+        }
+        return tasks.filter { isAlike($0) && $0.isDone && $0.repeatRule == nil }
     }
 
     /// - Parameter includingCopies: Deleting a repeating task also deletes its ticked-off records,
@@ -469,6 +476,7 @@ final class PlannerStore {
         let extra = removed.count - 1
         let message = switch extra {
         case 0: "Deleted “\(task.title)”"
+        case _ where task.repeatRule == nil: "Deleted \(extra + 1) ticked-off copies of “\(task.title)”"
         case 1: "Deleted “\(task.title)” and its ticked-off copy"
         default: "Deleted “\(task.title)” and its \(extra) ticked-off copies"
         }

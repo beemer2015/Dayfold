@@ -146,12 +146,29 @@ final class PlannerStoreTests: XCTestCase {
         XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone && $0.folderID == inbox }.count, 2)
         XCTAssertNotNil(store.task(live.id))
 
-        // Deleting something that does not repeat touches nothing else, and a copy can go on its own.
+        // Deleting something that does not repeat touches nothing else.
         store.deleteTask(openOneOff.id)
         XCTAssertEqual(store.toast?.message, "Deleted “Call the bank”")
         XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone }.count, 3)
+
+        // While the task is still around, one of its records can be deleted on its own.
+        func records() -> [PlannerTask] { store.tasks.filter { $0.title == "Call the bank" && $0.isDone && $0.folderID == inbox } }
+        store.deleteTask(try XCTUnwrap(records().first).id)
+        XCTAssertEqual(store.toast?.message, "Deleted “Call the bank”")
+        XCTAssertEqual(records().count, 1)
+        store.undoLast()
+        XCTAssertEqual(records().count, 2)
+
+        // Once the task is gone (deleted on the phone, say) its records are left behind, and deleting
+        // any one of them clears them all.
         store.deleteTask(live.id, includingCopies: false)
-        XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone && $0.folderID == inbox }.count, 2)
+        XCTAssertEqual(records().count, 2)
+        store.deleteTask(try XCTUnwrap(records().first).id)
+        XCTAssertEqual(store.toast?.message, "Deleted 2 ticked-off copies of “Call the bank”")
+        XCTAssertTrue(records().isEmpty)
+        XCTAssertEqual(Set(store.tasks.map(\.id)), [other.id, different.id])
+        store.undoLast()
+        XCTAssertEqual(records().count, 2)
     }
 
     func testQuickAddCreatesEvent() throws {
