@@ -33,7 +33,7 @@ struct MenuBarView: View {
                 agenda(now: now)
                 PanelHabits(day: selectedDay)
                 Divider()
-                QuickEntryField(placeholder: "Add to \(dayName.lowercased())…", defaultDay: selectedDay, startsFocused: true)
+                QuickEntryField(placeholder: "Add to \(dayName.lowercased())…", defaultDay: selectedDay, startsFocused: true, showsDetails: false)
                     .padding(12)
                 MenuBarRecorder()
                     .padding(.horizontal, 12)

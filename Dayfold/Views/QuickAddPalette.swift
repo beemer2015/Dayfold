@@ -6,6 +6,7 @@ struct QuickAddPalette: View {
     @Environment(AppState.self) private var app
     @State private var text = ""
     @State private var kindOverride: ParsedEntry.Kind?
+    @State private var choices = EntryChoices()
     @FocusState private var isFocused: Bool
 
     private struct SearchHit: Identifiable {
@@ -19,7 +20,7 @@ struct QuickAddPalette: View {
     private var parsed: ParsedEntry {
         var entry = QuickParser().parse(text)
         if let kind = kindOverride ?? app.quickAddKind { entry.kind = kind }
-        return entry
+        return choices.applied(to: entry)
     }
 
     private var hasText: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -92,7 +93,15 @@ struct QuickAddPalette: View {
             .padding(.top, 80)
             .transition(.scale(scale: 0.96, anchor: .top).combined(with: .opacity))
         }
-        .onAppear { isFocused = true }
+        .onAppear {
+            isFocused = true
+            #if DEBUG
+            if let seed = DebugScenes.entryText {
+                text = seed
+                choices = DebugScenes.entryChoices
+            }
+            #endif
+        }
         .onExitCommand(perform: close)
     }
 
@@ -116,7 +125,11 @@ struct QuickAddPalette: View {
                     .foregroundStyle(parsed.title.isEmpty ? .secondary : .primary)
                     .lineLimit(1)
             }
-            ParsePreview(entry: parsed)
+            if parsed.kind == .note {
+                ParsePreview(entry: parsed)
+            } else {
+                EntryDetailBar(entry: parsed, choices: $choices, onAdd: create, onDone: { isFocused = true })
+            }
         }
         .padding(16)
     }
@@ -157,7 +170,7 @@ struct QuickAddPalette: View {
     }
 
     private func create() {
-        guard let created = store.add(parsed) else { return }
+        guard let created = store.add(parsed, folderID: choices.folderID) else { return }
         app.reveal(created, in: store)
         close()
     }

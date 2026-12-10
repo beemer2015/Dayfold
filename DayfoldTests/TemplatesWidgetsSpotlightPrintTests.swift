@@ -270,6 +270,65 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertTrue(EventKitSource.isWorthAlerting(at: at(today, 10), now: now, repeats: true), "needed for the next time round")
     }
 
+    func testADueDateIsOnlyWrittenWhenItChanged() {
+        let day = today.addingDays(2)
+        let allDay = Calendar.current.dateComponents([.year, .month, .day], from: day)
+        var timed = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at(day, 9))
+        timed.timeZone = TimeZone(identifier: "America/New_York")
+        XCTAssertFalse(EventKitSource.dueNeedsWriting(existing: allDay, due: day, hasTime: false))
+        XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: allDay, due: at(day, 9), hasTime: true), "a time was added")
+        XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: allDay, due: day.addingDays(1), hasTime: false))
+        XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: allDay, due: nil, hasTime: false), "the date was removed")
+        XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: nil, due: day, hasTime: false))
+        XCTAssertFalse(EventKitSource.dueNeedsWriting(existing: nil, due: nil, hasTime: false))
+        if let existing = Calendar.current.date(from: timed) {
+            XCTAssertFalse(EventKitSource.dueNeedsWriting(existing: timed, due: existing, hasTime: true), "its time zone is left alone")
+            XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: timed, due: existing.addingMinutes(30), hasTime: true))
+        }
+    }
+
+    // MARK: Setting details while adding
+
+    func testPicksMadeWhileAddingWinOverTheTypedLine() {
+        let calendar = Calendar.current
+        let now = at(today, 10)
+        let typed = QuickParser().parse("Call the bank tomorrow !low", now: now)
+        XCTAssertEqual(EntryChoices().applied(to: typed, now: now), typed, "nothing picked changes nothing")
+        XCTAssertTrue(EntryChoices().isEmpty)
+
+        var picks = EntryChoices()
+        picks.day = .some(today.addingDays(3))
+        picks.minutes = .some(17 * 60)
+        picks.repeatRule = .some(.weekly)
+        picks.priority = .high
+        let entry = picks.applied(to: typed, now: now)
+        XCTAssertEqual(entry.title, typed.title)
+        XCTAssertEqual(entry.day, today.addingDays(3))
+        XCTAssertEqual(entry.start(calendar: calendar), at(today.addingDays(3), 17))
+        XCTAssertEqual(entry.repeatRule, .weekly)
+        XCTAssertEqual(entry.priority, .high)
+        XCTAssertFalse(picks.isEmpty)
+
+        // A time on its own falls on today; "no date" takes the typed day and any time away.
+        var timeOnly = EntryChoices()
+        timeOnly.minutes = .some(9 * 60)
+        XCTAssertEqual(timeOnly.applied(to: QuickParser().parse("Call the bank", now: now), now: now).day, today)
+        var cleared = EntryChoices()
+        cleared.day = .some(nil)
+        let bare = cleared.applied(to: QuickParser().parse("Call the bank tomorrow 5pm daily", now: now), now: now)
+        XCTAssertNil(bare.day)
+        XCTAssertNil(bare.minutes)
+        var never = EntryChoices()
+        never.repeatRule = .some(nil)
+        XCTAssertNil(never.applied(to: QuickParser().parse("Water plants daily", now: now), now: now).repeatRule)
+    }
+
+    func testANewlySwitchedOnTimeStartsAtTheNextHalfHour() {
+        XCTAssertEqual(EntryChoices.nextHalfHour(after: at(today, 10)), 10 * 60 + 30)
+        XCTAssertEqual(EntryChoices.nextHalfHour(after: at(today, 10).addingMinutes(40)), 11 * 60)
+        XCTAssertEqual(EntryChoices.nextHalfHour(after: at(today, 23).addingMinutes(50)), 23 * 60 + 30, "stays within the day")
+    }
+
     func testOnlyADueDateWithATimeCountsAsTimed() {
         var parts = DateComponents(year: 2027, month: 3, day: 4)
         XCTAssertNil(EventKitSource.timedDue(parts))

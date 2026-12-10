@@ -297,15 +297,19 @@ struct QuickEntryField: View {
     var folderID: String?
     /// Puts the cursor in the field as soon as it appears, so you can just start typing.
     var startsFocused = false
+    /// Whether the date, repeat, priority and list can be set with buttons under the field. Off where
+    /// there is no room for them, which leaves the plain summary of what was typed.
+    var showsDetails = true
 
     @State private var text = ""
+    @State private var choices = EntryChoices()
     @FocusState private var isFocused: Bool
 
     private var parsed: ParsedEntry {
         var entry = QuickParser().parse(text)
         if let forceKind { entry.kind = forceKind }
         if entry.day == nil, let defaultDay { entry.day = defaultDay.startOfDay }
-        return entry
+        return choices.applied(to: entry)
     }
 
     var body: some View {
@@ -325,8 +329,28 @@ struct QuickEntryField: View {
                     .strokeBorder(isFocused ? Color.appAccent : Color(nsColor: .separatorColor), lineWidth: 1)
             )
             if !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                ParsePreview(entry: parsed).padding(.leading, 4)
+                if showsDetails {
+                    EntryDetailBar(
+                        entry: parsed, choices: $choices, defaultFolderID: folderID,
+                        onAdd: submit, onDone: { isFocused = true }
+                    )
+                    .padding(.leading, 4)
+                } else {
+                    ParsePreview(entry: parsed).padding(.leading, 4)
+                }
             }
+        }
+        .onChange(of: text) { _, new in
+            // Picks belong to the line they were made for: clearing it clears them.
+            if new.trimmingCharacters(in: .whitespaces).isEmpty { choices = EntryChoices() }
+        }
+        .onAppear {
+            #if DEBUG
+            if showsDetails, let seed = DebugScenes.entryText {
+                text = seed
+                choices = DebugScenes.entryChoices
+            }
+            #endif
         }
         .task {
             // Wait a beat so this wins over the window's own choice of first control.
@@ -337,7 +361,8 @@ struct QuickEntryField: View {
     }
 
     private func submit() {
-        guard store.add(parsed, folderID: folderID) != nil else { return }
+        guard store.add(parsed, folderID: choices.folderID ?? folderID) != nil else { return }
         text = ""
+        choices = EntryChoices()
     }
 }

@@ -147,11 +147,15 @@ final class EventKitSource {
         if let date = change.add, Self.isWorthAlerting(at: date, repeats: task.repeatRule != nil) {
             item.addAlarm(EKAlarm(absoluteDate: date))
         }
-        if let due = task.due {
-            let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
-            item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
-        } else {
-            item.dueDateComponents = nil
+        // The due date is only written when it has changed, so a reminder made on the phone keeps its
+        // own (its time zone, say) when all that changed here was its name.
+        if Self.dueNeedsWriting(existing: item.dueDateComponents, due: task.due, hasTime: task.hasTime) {
+            if let due = task.due {
+                let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
+                item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
+            } else {
+                item.dueDateComponents = nil
+            }
         }
         if Self.priority(item.priority) != task.priority { item.priority = Self.ekPriority(task.priority) }
         if task.repeatRule != Self.repeatRule(item.recurrenceRules), task.repeatRule != .custom {
@@ -168,6 +172,13 @@ final class EventKitSource {
         saved.subtasks = task.subtasks
         saved.estimate = task.estimate
         return saved
+    }
+
+    /// Whether a reminder's due date differs from the one a task now has.
+    nonisolated static func dueNeedsWriting(existing: DateComponents?, due: Date?, hasTime: Bool) -> Bool {
+        guard let existing else { return due != nil }
+        guard let due, let current = Calendar.current.date(from: existing) else { return true }
+        return (existing.hour != nil) != hasTime || abs(current.timeIntervalSince(due)) >= 1
     }
 
     /// The moment a reminder is due, if its due date has a time of day.

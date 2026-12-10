@@ -13,7 +13,7 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Tasks** – folders, tags, priorities, subtasks, due dates and time estimates. Work a list from the keyboard: ↑ ↓ to move, Space to tick off, Esc to let go.
 - **Templates** – keep a set of tasks you make again and again (a packing list, a weekly reset) and add the whole set, steps included, in one go. Write one as a plain outline, or save an existing task or folder as one.
 - **Repeating tasks and events** – daily, weekdays, weekly, fortnightly, monthly or yearly. Change or delete one occurrence, or that one and all later ones.
-- **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week" or "Write the report tomorrow for 45 min".
+- **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week" or "Write the report tomorrow for 45 min". Or type just the name and set the date, time, repeat, priority and list with the buttons under the field before pressing Return.
 - **Quick capture from any app** – a system-wide shortcut (⌃⌥K by default) opens a small floating field.
 - **Notes** – rich text, with voice notes transcribed on the Mac, and a one-way import from Apple Notes.
 - **Habits** – daily check-offs with streaks.

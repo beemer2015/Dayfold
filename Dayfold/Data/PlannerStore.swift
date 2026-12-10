@@ -221,6 +221,18 @@ final class PlannerStore {
                 MainActor.assumeIsolated { self?.scheduleAppleReload() }
             }
             observers.append(token)
+            // Coming back to Dayfold reads everything again, so nothing changed on the phone in the
+            // meantime is missed, and asks accounts that do not push (Google, Exchange) for news.
+            let active = NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isApple else { return }
+                    self.apple.store.refreshSourcesIfNecessary()
+                    self.scheduleAppleReload()
+                }
+            }
+            observers.append(active)
         }
         scheduleAppleReload(delay: 0)
     }
@@ -250,7 +262,7 @@ final class PlannerStore {
                 loaded[index].estimate = meta.estimate
             }
         }
-        tasks = loaded
+        if tasks != loaded { tasks = loaded }
         await addMissingReminderAlertsOnce()
     }
 

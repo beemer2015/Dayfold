@@ -17,6 +17,10 @@ enum DebugScenes {
     static var focus: FocusTimer?
     /// Where the calendar's blocks sit in the window, by event or task.
     static var frames: [String: CGRect] = [:]
+    /// A line to start the add fields with, and the picks made on it, for the scenes that show them.
+    static var entryText: String?
+    static var entryChoices = EntryChoices()
+    static var showsEntryWhen = false
 
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
@@ -81,6 +85,30 @@ enum DebugScenes {
             showMenuBarPreview(store: store, app: app, finishFocus: true)
         case "quick-add":
             app.openQuickAdd()
+        case "add-details", "add-details-when", "add-details-palette", "add-details-result":
+            // A bare title, with everything else picked by hand rather than typed.
+            var picks = EntryChoices()
+            picks.day = .some(Date().startOfDay.addingDays(1))
+            picks.minutes = .some(17 * 60)
+            picks.repeatRule = .some(.weekly)
+            picks.priority = .high
+            picks.folderID = store.folders.dropFirst().first?.id
+            entryText = "Call the bank"
+            entryChoices = picks
+            showsEntryWhen = arguments[index + 1] == "add-details-when"
+            if arguments[index + 1] == "add-details-palette" {
+                app.openQuickAdd(kind: .task)
+            } else if arguments[index + 1] == "add-details-result" {
+                entryText = nil
+                let entry = picks.applied(to: QuickParser().parse("Call the bank"))
+                if case .task(let id)? = store.add(entry, folderID: picks.folderID), let task = store.task(id) {
+                    print("ADDED title=\(task.title) due=\(task.due.map { DayText.relative($0) } ?? "-") time=\(task.hasTime ? DayText.time(task.due ?? Date()) : "-") repeat=\(task.repeatRule?.label ?? "-") priority=\(task.priority.label) list=\(store.folder(task.folderID)?.name ?? "-")")
+                    app.selection = .tasks
+                    app.selectedTaskID = id
+                }
+            } else {
+                app.selection = .tasks
+            }
         case "quick-add-result":
             if let created = store.add(QuickParser().parse("Coffee with Lena fri 9:30 for 1h #work")) {
                 app.selection = .calendar
