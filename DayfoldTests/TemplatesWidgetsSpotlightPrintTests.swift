@@ -262,6 +262,14 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertNil(change([nine, ten], old: nine, new: ten).add)
     }
 
+    func testATimeAlreadyGoneGetsNoAlertUnlessTheTaskRepeats() {
+        let now = at(today, 22)
+        XCTAssertTrue(EventKitSource.isWorthAlerting(at: at(today, 23), now: now, repeats: false))
+        XCTAssertFalse(EventKitSource.isWorthAlerting(at: at(today, 10), now: now, repeats: false), "would go off at once")
+        XCTAssertFalse(EventKitSource.isWorthAlerting(at: now, now: now, repeats: false))
+        XCTAssertTrue(EventKitSource.isWorthAlerting(at: at(today, 10), now: now, repeats: true), "needed for the next time round")
+    }
+
     func testOnlyADueDateWithATimeCountsAsTimed() {
         var parts = DateComponents(year: 2027, month: 3, day: 4)
         XCTAssertNil(EventKitSource.timedDue(parts))

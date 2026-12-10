@@ -235,8 +235,12 @@ struct TaskDetailView: View {
         }
         .formStyle(.grouped)
         .task(id: draft) {
-            // Save shortly after the last edit rather than on every keystroke.
-            try? await Task.sleep(for: .milliseconds(350))
+            // Save shortly after the last edit rather than on every keystroke. A date or time is typed
+            // a digit at a time, and each save of one goes to Reminders and on to every device, so
+            // those wait until the typing has stopped.
+            let stored = store.task(draft.id)
+            let isTyping = stored?.due != draft.due || stored?.hasTime != draft.hasTime
+            try? await Task.sleep(for: .milliseconds(isTyping ? 1500 : 350))
             if !Task.isCancelled { commit() }
         }
         .onDisappear(perform: commit)

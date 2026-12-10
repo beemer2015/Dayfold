@@ -68,7 +68,7 @@ struct NotificationSettingsSection: View {
                         }
                     }
                 }
-                Text("Dayfold saves these alerts in Apple Reminders and Calendar, so your iPhone and Apple Watch alert you too. An event or reminder that already has its own alerts keeps them.")
+                Text("Dayfold saves these alerts in Apple Reminders and Calendar, so your iPhone and Apple Watch alert you too. An event or reminder that already has its own alerts keeps them. They arrive as Reminders and Calendar notifications, so those apps need to be allowed to notify on each device, and a Focus such as Sleep can silence them.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

@@ -144,7 +144,9 @@ final class EventKitSource {
         )
         let alarms = item.alarms ?? []
         for index in change.remove where alarms.indices.contains(index) { item.removeAlarm(alarms[index]) }
-        if let date = change.add { item.addAlarm(EKAlarm(absoluteDate: date)) }
+        if let date = change.add, Self.isWorthAlerting(at: date, repeats: task.repeatRule != nil) {
+            item.addAlarm(EKAlarm(absoluteDate: date))
+        }
         if let due = task.due {
             let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
             item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
@@ -194,6 +196,13 @@ final class EventKitSource {
         let stale = alerts.indices.filter { same(alerts[$0], oldTime) }
         let hasOwn = alerts.count > stale.count
         return (stale, hasOwn ? nil : newTime)
+    }
+
+    /// Whether a time is worth an alert. One for a moment already gone goes off at once on every
+    /// device, which is what happened to each half-typed time ("10:02", "10:05" on the way to 10:25 PM)
+    /// while a time was being entered. A task that repeats keeps its alert, for the next time round.
+    nonisolated static func isWorthAlerting(at date: Date, now: Date = Date(), repeats: Bool) -> Bool {
+        repeats || date > now
     }
 
     /// How long before a new event its alert goes off, from Dayfold's notification settings; nil to
