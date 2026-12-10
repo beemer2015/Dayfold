@@ -4,6 +4,7 @@ import SwiftUI
 struct NotificationSettingsSection: View {
     @Environment(NotificationCoordinator.self) private var notifications
     @Environment(PlannerStore.self) private var store
+    @AppStorage(EventKitSource.newEventAlertsKey) private var newEventAlerts = true
 
     var body: some View {
         @Bindable var notifications = notifications
@@ -34,7 +35,7 @@ struct NotificationSettingsSection: View {
                         .fixedSize()
                     }
                     if store.mode == .apple {
-                        Text("Reminders and Calendar can already alert you for these, so they start switched off here.")
+                        Text("Reminders and Calendar alert you for these on all your devices (see below), so they start switched off here.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -51,6 +52,25 @@ struct NotificationSettingsSection: View {
                     }
                 }
                 .disabled(status == .denied)
+            }
+        }
+        if store.mode == .apple {
+            // These alerts are written into Reminders and Calendar themselves, so they also arrive on
+            // an iPhone or Watch that syncs with this Mac, whether or not Dayfold's own are allowed.
+            Section("Alerts on your other devices") {
+                LabeledContent("Tasks with a time") { Text("Alert at that time").foregroundStyle(.secondary) }
+                Toggle("Add an alert to new events", isOn: $newEventAlerts)
+                if newEventAlerts {
+                    Picker("New event alert", selection: $notifications.settings.eventLeadMinutes) {
+                        Text("At start").tag(0)
+                        ForEach([5, 10, 15, 30, 60], id: \.self) { minutes in
+                            Text("\(DayText.duration(minutes: minutes)) before").tag(minutes)
+                        }
+                    }
+                }
+                Text("Dayfold saves these alerts in Apple Reminders and Calendar, so your iPhone and Apple Watch alert you too. An event or reminder that already has its own alerts keeps them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
         }
         Section("Dock") {

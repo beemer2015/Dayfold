@@ -43,7 +43,8 @@ final class EventKitSource {
     /// - Parameter scope: For a repeating event, whether the change is for this occurrence or for it and
     ///   every later one. Choosing a different repeat rule always applies from this occurrence on.
     func save(_ event: PlannerEvent, scope: EventScope = .thisOnly) throws -> PlannerEvent {
-        let item = ekEvent(for: event) ?? EKEvent(eventStore: store)
+        let existing = ekEvent(for: event)
+        let item = existing ?? EKEvent(eventStore: store)
         var span: EKSpan = scope == .future ? .futureEvents : .thisEvent
         if event.repeatRule != Self.repeatRule(item.recurrenceRules), event.repeatRule != .custom {
             item.recurrenceRules = event.repeatRule.flatMap(Self.ekRule).map { [$0] }
@@ -57,6 +58,12 @@ final class EventKitSource {
         item.notes = event.notes.isEmpty ? nil : event.notes
         if item.calendar?.calendarIdentifier != event.calendarID {
             item.calendar = store.calendar(withIdentifier: event.calendarID) ?? store.defaultCalendarForNewEvents
+        }
+        // An event made here gets an alert, as one made in Calendar would, so the phone and watch speak
+        // up too. Calendar's own default alert is not applied to events another app creates. An event
+        // that already exists keeps whatever alerts it has: they move with it.
+        if existing == nil, !event.isAllDay, let lead = Self.newEventAlertLead() {
+            item.addAlarm(EKAlarm(relativeOffset: TimeInterval(-lead * 60)))
         }
         try store.save(item, span: span, commit: true)
         return Self.mapEvent(item)
@@ -126,6 +133,18 @@ final class EventKitSource {
         let item = (store.calendarItem(withIdentifier: task.id) as? EKReminder) ?? EKReminder(eventStore: store)
         item.title = task.title
         item.notes = task.notes.isEmpty ? nil : task.notes
+        // A reminder only speaks up, here or on the phone, if it carries an alert: a due time alone is
+        // silent. So a task with a time gets an alert at that time, and it follows the time around.
+        let change = Self.alertChange(
+            alerts: (item.alarms ?? []).map(\.absoluteDate),
+            oldTime: Self.timedDue(item.dueDateComponents),
+            // Ticking a task off leaves its alert be: a finished reminder is silent anyway, and one
+            // that repeats needs its alert for the next time round.
+            newTime: task.hasTime ? task.due : nil
+        )
+        let alarms = item.alarms ?? []
+        for index in change.remove where alarms.indices.contains(index) { item.removeAlarm(alarms[index]) }
+        if let date = change.add { item.addAlarm(EKAlarm(absoluteDate: date)) }
         if let due = task.due {
             let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
             item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
@@ -147,6 +166,67 @@ final class EventKitSource {
         saved.subtasks = task.subtasks
         saved.estimate = task.estimate
         return saved
+    }
+
+    /// The moment a reminder is due, if its due date has a time of day.
+    nonisolated static func timedDue(_ parts: DateComponents?) -> Date? {
+        guard let parts, parts.hour != nil else { return nil }
+        return Calendar.current.date(from: parts)
+    }
+
+    /// What to do to a reminder's alerts when its due time is set.
+    ///
+    /// The alert that sits exactly on the due time is the one that goes with it (Reminders writes the
+    /// same when a time is chosen there), so it is moved when the time moves and removed when the time
+    /// goes. Any other alert was chosen by the person, and is left alone; a reminder that has one is
+    /// not given another.
+    /// - Parameter alerts: The fixed moment of each alert the reminder has, nil for one that is
+    ///   relative or tied to a place.
+    nonisolated static func alertChange(alerts: [Date?], oldTime: Date?, newTime: Date?) -> (remove: [Int], add: Date?) {
+        func same(_ a: Date?, _ b: Date?) -> Bool {
+            guard let a, let b else { return false }
+            return abs(a.timeIntervalSince(b)) < 60
+        }
+        if alerts.contains(where: { same($0, newTime) }) {
+            // Already alerting at the right moment; only a stale one for the old time needs to go.
+            return (alerts.indices.filter { same(alerts[$0], oldTime) && !same(alerts[$0], newTime) }, nil)
+        }
+        let stale = alerts.indices.filter { same(alerts[$0], oldTime) }
+        let hasOwn = alerts.count > stale.count
+        return (stale, hasOwn ? nil : newTime)
+    }
+
+    /// How long before a new event its alert goes off, from Dayfold's notification settings; nil to
+    /// leave new events without one.
+    static func newEventAlertLead(defaults: UserDefaults = .standard) -> Int? {
+        if defaults.object(forKey: newEventAlertsKey) as? Bool == false { return nil }
+        guard let data = defaults.data(forKey: NotificationCoordinator.settingsKey),
+              let settings = try? JSONDecoder().decode(NotificationSettings.self, from: data) else {
+            return NotificationSettings().eventLeadMinutes
+        }
+        return max(0, settings.eventLeadMinutes)
+    }
+
+    nonisolated static let newEventAlertsKey = "appleNewEventAlerts"
+    nonisolated static let backfillKey = "appleReminderAlertsAdded"
+
+    /// Gives an alert to every open reminder that has a time still ahead and no alert at all: the ones
+    /// saved before Dayfold wrote alerts. Returns how many were changed.
+    func addMissingAlerts(now: Date = Date()) async -> Int {
+        let open = store.predicateForIncompleteReminders(withDueDateStarting: now, ending: nil, calendars: nil)
+        let reminders: [EKReminder] = await withCheckedContinuation { continuation in
+            _ = store.fetchReminders(matching: open) { continuation.resume(returning: $0 ?? []) }
+        }
+        var changed = 0
+        for item in reminders where (item.alarms ?? []).isEmpty && item.calendar?.allowsContentModifications != false {
+            guard let due = Self.timedDue(item.dueDateComponents), due > now else { continue }
+            item.addAlarm(EKAlarm(absoluteDate: due))
+            if (try? store.save(item, commit: false)) != nil { changed += 1 }
+        }
+        if changed > 0 {
+            do { try store.commit() } catch { store.reset(); return 0 }
+        }
+        return changed
     }
 
     func delete(_ task: PlannerTask) throws {

@@ -251,6 +251,22 @@ final class PlannerStore {
             }
         }
         tasks = loaded
+        await addMissingReminderAlertsOnce()
+    }
+
+    /// Reminders given a time in Dayfold before it wrote alerts have none, so they never spoke up on
+    /// the phone. The first time they are loaded, each one still ahead is given its alert. Once only,
+    /// and only for the person's real plans.
+    private func addMissingReminderAlertsOnce() async {
+        let defaults = UserDefaults.standard
+        guard fileURL != nil, !defaults.bool(forKey: EventKitSource.backfillKey) else { return }
+        defaults.set(true, forKey: EventKitSource.backfillKey)
+        let count = await apple.addMissingAlerts()
+        guard count > 0 else { return }
+        announce(
+            count == 1 ? "Added an alert to 1 reminder that had a time but no alert" : "Added alerts to \(count) reminders that had a time but no alert",
+            symbol: "bell.badge"
+        )
     }
 
     /// Widens the loaded event window when the calendar moves near its edge.

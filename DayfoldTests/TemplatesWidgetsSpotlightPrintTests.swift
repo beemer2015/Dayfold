@@ -229,6 +229,64 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertEqual(WidgetSnapshot.countdown(to: further, from: now), further.formatted(.dateTime.weekday(.wide)))
     }
 
+    // MARK: Alerts written to Apple Reminders and Calendar
+
+    func testATimedReminderGetsAnAlertThatFollowsItsTime() {
+        let nine = at(today.addingDays(1), 9), ten = at(today.addingDays(1), 10), eight = at(today.addingDays(1), 8)
+        func change(_ alerts: [Date?], old: Date?, new: Date?) -> (remove: [Int], add: Date?) {
+            EventKitSource.alertChange(alerts: alerts, oldTime: old, newTime: new)
+        }
+        // New, with a time: one alert at that time. Without a time: none.
+        XCTAssertEqual(change([], old: nil, new: nine).add, nine)
+        XCTAssertEqual(change([], old: nil, new: nine).remove, [])
+        XCTAssertNil(change([], old: nil, new: nil).add)
+        // Saved again unchanged: nothing is added twice.
+        XCTAssertNil(change([nine], old: nine, new: nine).add)
+        XCTAssertEqual(change([nine], old: nine, new: nine).remove, [])
+        // The time moves: the alert moves with it.
+        XCTAssertEqual(change([nine], old: nine, new: ten).remove, [0])
+        XCTAssertEqual(change([nine], old: nine, new: ten).add, ten)
+        // The time is taken away: so is its alert.
+        XCTAssertEqual(change([nine], old: nine, new: nil).remove, [0])
+        XCTAssertNil(change([nine], old: nine, new: nil).add)
+        // An alert the person chose (an hour early, or at a place) is theirs: kept, and not doubled.
+        XCTAssertEqual(change([eight], old: nine, new: ten).remove, [])
+        XCTAssertNil(change([eight], old: nine, new: ten).add)
+        XCTAssertNil(change([nil], old: nil, new: nine).add)
+        XCTAssertEqual(change([eight, nine], old: nine, new: ten).remove, [1])
+        XCTAssertNil(change([eight, nine], old: nine, new: ten).add, "their own alert remains, so no new one")
+        // Had a time but no alert (saved before this fix), and is saved again: it gets one.
+        XCTAssertEqual(change([], old: nine, new: nine).add, nine)
+        // Already alerting at the new time: the old one goes and nothing is added.
+        XCTAssertEqual(change([nine, ten], old: nine, new: ten).remove, [0])
+        XCTAssertNil(change([nine, ten], old: nine, new: ten).add)
+    }
+
+    func testOnlyADueDateWithATimeCountsAsTimed() {
+        var parts = DateComponents(year: 2027, month: 3, day: 4)
+        XCTAssertNil(EventKitSource.timedDue(parts))
+        XCTAssertNil(EventKitSource.timedDue(nil))
+        parts.hour = 14
+        parts.minute = 30
+        XCTAssertEqual(EventKitSource.timedDue(parts), Calendar.current.date(from: parts))
+    }
+
+    func testNewEventsTakeTheirAlertFromTheSettings() throws {
+        let name = "dayfold-alert-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        XCTAssertEqual(EventKitSource.newEventAlertLead(defaults: defaults), 10, "ten minutes before, until told otherwise")
+        var settings = NotificationSettings()
+        settings.eventLeadMinutes = 30
+        defaults.set(try JSONEncoder().encode(settings), forKey: NotificationCoordinator.settingsKey)
+        XCTAssertEqual(EventKitSource.newEventAlertLead(defaults: defaults), 30)
+        settings.eventLeadMinutes = 0
+        defaults.set(try JSONEncoder().encode(settings), forKey: NotificationCoordinator.settingsKey)
+        XCTAssertEqual(EventKitSource.newEventAlertLead(defaults: defaults), 0, "at the start is still an alert")
+        defaults.set(false, forKey: EventKitSource.newEventAlertsKey)
+        XCTAssertNil(EventKitSource.newEventAlertLead(defaults: defaults))
+    }
+
     // MARK: Spotlight
 
     func testSpotlightHoldsOpenTasksNearbyEventsAndNotes() {

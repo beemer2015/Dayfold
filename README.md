@@ -23,7 +23,7 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Print or PDF** – a day plan, a week plan or the weekly review on one sheet (⌘P).
 - **Touch** – on a Mac with a touch screen, small controls take a fingertip, a slide scrolls the calendar, and touch-and-hold picks an event up to move it.
 - **Review** – a week at a glance: tasks ticked off each day, time spent in events by calendar, focused time by task, habits kept, and what slipped.
-- **Reminders** – local notifications for events and tasks.
+- **Reminders** – local notifications for events and tasks. With Apple Calendar and Reminders, a task with a time and a new event also carry an alert there, so your iPhone and Apple Watch alert you too.
 - **Assistant** – questions about your day answered by Apple's on-device model; it proposes changes and you approve them.
 - **Shortcuts and Siri** – "Add to Dayfold", "Add Note to Dayfold" and "Get Today from Dayfold" actions.
 - **Backup** – one folder with your notes as Markdown, voice recordings and the planner file; restore from it later.
