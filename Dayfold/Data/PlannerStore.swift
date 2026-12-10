@@ -432,16 +432,48 @@ final class PlannerStore {
         }
     }
 
-    func deleteTask(_ id: String) {
-        guard let task = task(id) else { return }
-        if isApple {
-            do { try apple.delete(task) } catch { return report(error) }
-            taskMeta[id] = nil
+    /// The ticked-off records a repeating task has left behind. Each time one is ticked, the ticked
+    /// one stays as a record of that day (without its repeat) and a fresh one takes its place, here
+    /// and in Apple Reminders alike. Nothing links them but the name and the list they share.
+    func tickedCopies(of task: PlannerTask) -> [PlannerTask] {
+        guard task.repeatRule != nil else { return [] }
+        return tasks.filter {
+            $0.id != task.id && $0.isDone && $0.repeatRule == nil && $0.folderID == task.folderID && $0.title == task.title
         }
-        tasks.removeAll { $0.id == id }
+    }
+
+    /// - Parameter includingCopies: Deleting a repeating task also deletes its ticked-off records,
+    ///   so nothing of it is left behind. One Undo brings them all back.
+    func deleteTask(_ id: String, includingCopies: Bool = true) {
+        guard let task = task(id) else { return }
+        let copies = includingCopies ? tickedCopies(of: task) : []
+        var removed: [PlannerTask] = []
+        for item in [task] + copies {
+            if isApple {
+                do {
+                    try apple.delete(item)
+                } catch {
+                    report(error)
+                    // Without the task itself gone there is nothing to report; a copy that would
+                    // not go is left where it is.
+                    if item.id == task.id { return }
+                    continue
+                }
+                taskMeta[item.id] = nil
+            }
+            removed.append(item)
+        }
+        let ids = Set(removed.map(\.id))
+        tasks.removeAll { ids.contains($0.id) }
         persist()
-        announce("Deleted “\(task.title)”", symbol: "trash") { [weak self] in
-            self?.saveTask(task)
+        let extra = removed.count - 1
+        let message = switch extra {
+        case 0: "Deleted “\(task.title)”"
+        case 1: "Deleted “\(task.title)” and its ticked-off copy"
+        default: "Deleted “\(task.title)” and its \(extra) ticked-off copies"
+        }
+        announce(message, symbol: "trash") { [weak self] in
+            removed.forEach { self?.saveTask($0) }
         }
     }
 

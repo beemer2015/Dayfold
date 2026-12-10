@@ -663,7 +663,7 @@ enum ProposalApplier {
                 let task = PlannerTask(title: title, due: due, hasTime: hasTime, priority: priority, folderID: folder)
                 if let saved = store.saveTask(task) {
                     result.applied += 1
-                    undos.append { [weak store] in store?.deleteTask(saved.id) }
+                    undos.append { [weak store] in store?.deleteTask(saved.id, includingCopies: false) }
                 } else { result.skipped += 1 }
 
             case .createEvent(let title, let start, let end, let isAllDay, let calendarID, let location):

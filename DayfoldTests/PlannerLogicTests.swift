@@ -113,6 +113,47 @@ final class PlannerStoreTests: XCTestCase {
         PlannerStore(fileURL: nil, seed: SavedState(mode: .local))
     }
 
+    func testDeletingARepeatingTaskTakesItsTickedOffCopiesWithIt() throws {
+        let store = makeStore()
+        let inbox = store.defaultFolderID
+        func add(_ title: String, repeats: RepeatRule? = nil, done: Bool = false, folder: String? = nil) -> PlannerTask {
+            var task = PlannerTask(title: title, folderID: folder ?? inbox)
+            task.due = Date().startOfDay
+            task.repeatRule = repeats
+            task.isDone = done
+            return store.saveTask(task)!
+        }
+        let weekly = add("Call the bank", repeats: .weekly)
+        // Ticking it twice leaves two records behind and one live task.
+        store.toggleTask(weekly.id)
+        let second = try XCTUnwrap(store.tasks.first { $0.title == "Call the bank" && !$0.isDone })
+        store.toggleTask(second.id)
+        let live = try XCTUnwrap(store.tasks.first { $0.title == "Call the bank" && !$0.isDone })
+        XCTAssertEqual(store.tickedCopies(of: live).count, 2)
+
+        // Things that only look alike are not its copies.
+        let other = add("Call the bank", done: true, folder: "elsewhere")
+        let openOneOff = add("Call the bank")
+        let different = add("Call the bank back", done: true)
+        XCTAssertEqual(store.tickedCopies(of: live).count, 2)
+        XCTAssertTrue(store.tickedCopies(of: openOneOff).isEmpty, "only a repeating task has copies")
+
+        store.deleteTask(live.id)
+        XCTAssertEqual(store.toast?.message, "Deleted “Call the bank” and its 2 ticked-off copies")
+        XCTAssertEqual(Set(store.tasks.map(\.id)), [other.id, openOneOff.id, different.id])
+
+        store.undoLast()
+        XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone && $0.folderID == inbox }.count, 2)
+        XCTAssertNotNil(store.task(live.id))
+
+        // Deleting something that does not repeat touches nothing else, and a copy can go on its own.
+        store.deleteTask(openOneOff.id)
+        XCTAssertEqual(store.toast?.message, "Deleted “Call the bank”")
+        XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone }.count, 3)
+        store.deleteTask(live.id, includingCopies: false)
+        XCTAssertEqual(store.tasks.filter { $0.title == "Call the bank" && $0.isDone && $0.folderID == inbox }.count, 2)
+    }
+
     func testQuickAddCreatesEvent() throws {
         let store = makeStore()
         let entry = QuickParser().parse("Coffee with Lena tomorrow 9:30 for 45m #work")
