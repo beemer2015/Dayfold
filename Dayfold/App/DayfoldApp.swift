@@ -115,6 +115,7 @@ struct DayfoldApp: App {
                 Button("Print or Save as PDF…") { app.showPrint = true }
                     .keyboardShortcut("p", modifiers: .command)
             }
+            CommandMenu("Format") { FormatCommands() }
             CommandMenu("Go") {
                 Button("Today") { app.selection = .today }.keyboardShortcut("1", modifiers: .command)
                 Button("Upcoming") { app.selection = .upcoming }.keyboardShortcut("2", modifiers: .command)

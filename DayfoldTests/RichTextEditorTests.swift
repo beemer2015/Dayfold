@@ -29,7 +29,7 @@ private struct Harness: View {
     var controller: RichEditorController
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack { FormattingBar(controller: controller); Spacer(minLength: 0) }.padding(.horizontal, 24).padding(.vertical, 8)
+            HStack { FormattingBar(marks: controller.marks, kind: controller.kind, perform: controller.perform); Spacer(minLength: 0) }.padding(.horizontal, 24).padding(.vertical, 8)
             Divider()
             RichTextEditor(document: Binding(get: { model.doc }, set: { model.doc = $0; model.edits += 1 }), controller: controller)
                 .overlay(alignment: .topLeading) {

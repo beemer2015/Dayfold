@@ -9,6 +9,8 @@ final class RichEditorController {
     @ObservationIgnored fileprivate(set) weak var textView: RichTextView?
 
     func toggle(_ mark: RichMarks) { textView?.toggle(mark) }
+    /// Does what the formatting bar or the Format menu asked for.
+    func perform(_ action: NoteFormatAction) { textView?.perform(action) }
     func setKind(_ kind: RichBlock.Kind) { textView?.setKind(kind) }
     func toggleCheck() { textView?.toggleCheckAtCaret() }
     /// Adds whole blocks after the caret's paragraph. Voice-note transcripts and assistant output come in here.

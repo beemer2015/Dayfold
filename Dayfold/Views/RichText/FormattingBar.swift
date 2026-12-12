@@ -1,8 +1,10 @@
 import SwiftUI
 
-/// Bold, lists and the rest for the rich note editor. Buttons light up for the current selection.
+/// Bold, lists and the rest for a note, rich or Markdown. Buttons light up for the current selection.
 struct FormattingBar: View {
-    var controller: RichEditorController
+    var marks: RichMarks
+    var kind: RichBlock.Kind
+    var perform: (NoteFormatAction) -> Void
 
     private static let styles: [(kind: RichBlock.Kind, name: String)] = [
         (.paragraph, "Body"), (.heading1, "Title"), (.heading2, "Heading"), (.heading3, "Subheading"),
@@ -12,12 +14,12 @@ struct FormattingBar: View {
         HStack(spacing: 2) {
             Menu {
                 ForEach(Self.styles, id: \.kind) { style in
-                    Button(style.name) { if controller.kind != style.kind { controller.setKind(style.kind) } }
+                    Button(style.name) { if kind != style.kind { perform(.kind(style.kind)) } }
                 }
                 Divider()
-                Toggle("Monospaced", isOn: Binding(get: { controller.marks.contains(.code) }, set: { _ in controller.toggle(.code) }))
+                Toggle("Monospaced", isOn: Binding(get: { marks.contains(.code) }, set: { _ in perform(.mark(.code)) }))
             } label: {
-                Text(Self.styles.first { $0.kind == controller.kind }?.name ?? "Body")
+                Text(Self.styles.first { $0.kind == kind }?.name ?? "Body")
                     .font(.callout)
                     .frame(width: 84, alignment: .leading)
             }
@@ -46,12 +48,12 @@ struct FormattingBar: View {
     }
 
     private func mark(_ mark: RichMarks, _ symbol: String, _ help: String) -> some View {
-        BarButton(symbol: symbol, help: help, isOn: controller.marks.contains(mark)) { controller.toggle(mark) }
+        BarButton(symbol: symbol, help: help, isOn: marks.contains(mark)) { perform(.mark(mark)) }
     }
 
-    private func block(_ kind: RichBlock.Kind, _ symbol: String, _ help: String) -> some View {
-        let isOn = controller.kind == kind || (kind == .todo && controller.kind == .done)
-        return BarButton(symbol: symbol, help: help, isOn: isOn) { controller.setKind(kind) }
+    private func block(_ blockKind: RichBlock.Kind, _ symbol: String, _ help: String) -> some View {
+        let isOn = kind == blockKind || (blockKind == .todo && kind == .done)
+        return BarButton(symbol: symbol, help: help, isOn: isOn) { perform(.kind(blockKind)) }
     }
 }
 

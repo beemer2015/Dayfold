@@ -234,13 +234,71 @@ final class RichTextView: NSTextView {
         }
     }
 
-    /// The text view's own menu, without "Layout Orientation": notes have no vertical text.
+    /// The text view's own menu, without "Layout Orientation": notes have no vertical text. A note that
+    /// can be typed in also gets a Format submenu at the top, with what the formatting bar does.
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = super.menu(for: event)
         for item in menu?.items ?? [] where item.submenu?.items.contains(where: { $0.action == #selector(changeLayoutOrientation(_:)) }) == true {
             menu?.removeItem(item)
         }
+        if isEditable, let menu {
+            let format = NSMenuItem(title: "Format", action: nil, keyEquivalent: "")
+            format.submenu = formatMenu()
+            menu.insertItem(format, at: 0)
+            menu.insertItem(.separator(), at: 1)
+        }
         return menu
+    }
+
+    /// The right-click Format submenu; nil marks a separator.
+    static let formatMenuItems: [(title: String, action: NoteFormatAction)?] = [
+        ("Bold", .mark(.bold)), ("Italic", .mark(.italic)), ("Underline", .mark(.underline)),
+        ("Strikethrough", .mark(.strikethrough)), ("Highlight", .mark(.highlight)), ("Monospaced", .mark(.code)),
+        nil,
+        ("Title", .kind(.heading1)), ("Heading", .kind(.heading2)), ("Subheading", .kind(.heading3)), ("Body", .kind(.paragraph)),
+        nil,
+        ("Bulleted List", .kind(.bullet)), ("Numbered List", .kind(.numbered)), ("Checklist", .kind(.todo)), ("Quote", .kind(.quote)),
+    ]
+
+    private func formatMenu() -> NSMenu {
+        let menu = NSMenu(title: "Format")
+        let state = selectionState
+        for (index, entry) in Self.formatMenuItems.enumerated() {
+            guard let entry else {
+                menu.addItem(.separator())
+                continue
+            }
+            let item = NSMenuItem(title: entry.title, action: #selector(formatFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            item.tag = index
+            switch entry.action {
+            case .mark(let mark): item.state = state.marks.contains(mark) ? .on : .off
+            case .kind(let kind): item.state = state.kind == kind || (kind == .todo && state.kind == .done) ? .on : .off
+            case .toggleCheck: break
+            }
+            menu.addItem(item)
+        }
+        return menu
+    }
+
+    @objc private func formatFromMenu(_ sender: NSMenuItem) {
+        guard Self.formatMenuItems.indices.contains(sender.tag), let entry = Self.formatMenuItems[sender.tag] else { return }
+        perform(entry.action)
+    }
+
+    /// One formatting command, from the bar, the Format menu or the right-click menu. Choosing the style
+    /// a paragraph already has (Title on a title) leaves it alone; choosing its list again ends the list.
+    func perform(_ action: NoteFormatAction) {
+        switch action {
+        case .mark(let mark):
+            toggle(mark)
+        case .kind(let kind):
+            let isStyle = [.paragraph, .heading1, .heading2, .heading3].contains(kind)
+            if isStyle, caretKind == kind { return }
+            setKind(kind)
+        case .toggleCheck:
+            toggleCheckAtCaret()
+        }
     }
 
     /// Backspace at the start of a heading, list item or quote turns it back into a paragraph first.

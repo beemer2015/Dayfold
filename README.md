@@ -15,7 +15,7 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Repeating tasks and events** – daily, weekdays, weekly, fortnightly, monthly or yearly. Change or delete one occurrence, or that one and all later ones.
 - **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week" or "Write the report tomorrow for 45 min". Or type just the name and set the date, time, repeat, priority and list with the buttons under the field before pressing Return.
 - **Quick capture from any app** – a system-wide shortcut (⌃⌥K by default) opens a small floating field.
-- **Notes** – rich text, with voice notes transcribed on the Mac, and a one-way import from Apple Notes.
+- **Notes** – rich text or Markdown, both with a formatting bar, a Format menu and a Format item on right-click; voice notes transcribed on the Mac, and a one-way import from Apple Notes.
 - **Habits** – daily check-offs with streaks.
 - **Menu bar panel** – today's agenda with a line at the present moment, habits to tick off, a week strip that opens into a month, and quick entry. Close the window and Dayfold stays in the menu bar, out of the Dock. It can open at login.
 - **Desktop widgets** – *Today* (next events and open tasks), *Next Up* (your next event and how long until it starts) and *Habits*. Tick a task or a habit off without opening the app.

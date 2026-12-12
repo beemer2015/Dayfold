@@ -21,6 +21,69 @@ enum DebugScenes {
     static var entryText: String?
     static var entryChoices = EntryChoices()
     static var showsEntryWhen = false
+    /// Set by `--scene notes-markdown-format`: the Markdown note is formatted through the bar's own code.
+    static var formatsMarkdown = false
+
+    /// Bolds a word, highlights another and turns two lines into a checklist, then prints the result.
+    static func runMarkdownFormatting(
+        isMarkdown: Bool, perform: @escaping (NoteFormatAction) -> Void,
+        select: @escaping (Range<Int>) -> Void, body: @escaping () -> String
+    ) {
+        guard formatsMarkdown, isMarkdown else { return }
+        formatsMarkdown = false
+        Task { @MainActor in
+            func range(of word: String) -> Range<Int>? {
+                let text = body()
+                guard let found = text.range(of: word) else { return nil }
+                let start = text.distance(from: text.startIndex, to: found.lowerBound)
+                return start..<(start + word.count)
+            }
+            try? await Task.sleep(for: .milliseconds(400))
+            if let word = range(of: "onboarding") { select(word); perform(.mark(.bold)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let word = range(of: "January") { select(word); perform(.mark(.highlight)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let line = range(of: "Keep the old settings") { select(line); perform(.kind(.todo)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let word = range(of: "usability") { select(word); perform(.mark(.italic)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            NSLog("MDFORMAT %@", body().split(separator: "\n").prefix(8).joined(separator: " ⏎ "))
+            NSLog("FORMATMENU target %@", NoteFormatTarget.shared.debugState)
+            if let format = NSApp.mainMenu?.item(withTitle: "Format")?.submenu {
+                // Refresh the menu the way opening it does, then list it.
+                format.delegate?.menuNeedsUpdate?(format)
+                format.update()
+                let items = format.items.filter { !$0.isSeparatorItem }.map { item in
+                    let shortcut = item.keyEquivalent.isEmpty ? "" : " " + (item.keyEquivalentModifierMask.contains(.shift) ? "⇧" : "") + "⌘" + item.keyEquivalent.uppercased()
+                    return "\(item.title)\(shortcut)\(item.isEnabled ? "" : " (off)")\(item.state == .on ? " ✓" : "")"
+                }
+                NSLog("FORMATMENU %@", items.joined(separator: " | "))
+                // ⌘B as typed: the key goes to the window first, then to the menu bar.
+                if let word = range(of: "prototype") { select(word) }
+                try? await Task.sleep(for: .milliseconds(300))
+                if let window = NSApp.keyWindow,
+                   let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: false, keyCode: 11) {
+                    let handled = window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+                    NSLog("FORMATMENU cmd-B handled %@", "\(handled)")
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                NSLog("FORMATMENU after cmd-B: %@", body().split(separator: "\n").filter { $0.contains("prototype") }.joined())
+                // Bold again from the menu item itself, which should take it off.
+                format.delegate?.menuNeedsUpdate?(format)
+                format.update()
+                if let word = range(of: "prototype") { select(word) }
+                try? await Task.sleep(for: .milliseconds(300))
+                if let bold = format.items.firstIndex(where: { $0.title == "Bold" }) {
+                    NSLog("FORMATMENU Bold enabled %@, ticked %@", "\(format.items[bold].isEnabled)", "\(format.items[bold].state == .on)")
+                    format.performActionForItem(at: bold)
+                }
+                try? await Task.sleep(for: .milliseconds(300))
+                NSLog("FORMATMENU after menu Bold: %@", body().split(separator: "\n").filter { $0.contains("prototype") }.joined())
+            } else {
+                NSLog("FORMATMENU missing")
+            }
+        }
+    }
 
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
@@ -85,6 +148,10 @@ enum DebugScenes {
             showMenuBarPreview(store: store, app: app, finishFocus: true)
         case "quick-add":
             app.openQuickAdd()
+        case "markdown-format":
+            formatsMarkdown = true
+            app.selection = .notes
+            app.selectedNoteID = store.notes.first { $0.format == .markdown && $0.body.contains("onboarding") }?.id
         case "add-details", "add-details-when", "add-details-palette", "add-details-result":
             // A bare title, with everything else picked by hand rather than typed.
             var picks = EntryChoices()
