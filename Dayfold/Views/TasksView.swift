@@ -132,10 +132,7 @@ struct TaskDetailView: View {
                         .font(.title3.weight(.semibold))
                         .labelsHidden()
                 }
-                TextField("Notes", text: $draft.notes, prompt: Text("Notes"), axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(2...8)
-                    .labelsHidden()
+                TaskNotesEditor(text: $draft.notes)
             }
 
             Section("Schedule") {

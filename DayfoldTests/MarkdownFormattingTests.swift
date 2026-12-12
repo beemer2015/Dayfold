@@ -114,4 +114,14 @@ final class MarkdownFormattingTests: XCTestCase {
         XCTAssertEqual(result.selection, 5..<5)
         XCTAssertEqual(MarkdownFormatting.apply(.kind(.bullet), to: "", selection: 0..<0).text, "- ")
     }
+
+    /// A task's notes keep their lines as typed (Reminders has no Markdown), and their marks still show.
+    func testTaskNotesKeepTheirLines() {
+        let notes = "Bring the **forms**\nCall before 5\n- [ ] Passport photos"
+        XCTAssertEqual(MarkdownParser.blocks(notes, keepsLineBreaks: true), [
+            .paragraph("Bring the **forms**\nCall before 5"),
+            .check(done: false, text: "Passport photos", line: 2),
+        ])
+        XCTAssertEqual(MarkdownParser.blocks(notes).first, .paragraph("Bring the **forms** Call before 5"))
+    }
 }

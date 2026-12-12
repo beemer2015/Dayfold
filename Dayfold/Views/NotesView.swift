@@ -226,12 +226,14 @@ private struct NoteEditor: View {
 /// Renders a note's Markdown. Checklist items can be ticked in place.
 struct MarkdownPreview: View {
     let source: String
+    /// For a task's notes: lines stay as typed, spacing is tighter and there is no empty-note hint.
+    var isCompact = false
     var onToggle: (Int) -> Void
 
     var body: some View {
-        let blocks = MarkdownParser.blocks(source)
-        VStack(alignment: .leading, spacing: 8) {
-            if blocks.isEmpty {
+        let blocks = MarkdownParser.blocks(source, keepsLineBreaks: isCompact)
+        VStack(alignment: .leading, spacing: isCompact ? 4 : 8) {
+            if blocks.isEmpty && !isCompact {
                 Text("Nothing written yet. Switch to Write to start.")
                     .foregroundStyle(.secondary)
             }
@@ -247,8 +249,8 @@ struct MarkdownPreview: View {
         switch block {
         case .heading(let level, let text):
             Text(inline(text))
-                .font(level == 1 ? .title.weight(.bold) : level == 2 ? .title2.weight(.semibold) : .title3.weight(.semibold))
-                .padding(.top, level == 1 ? 4 : 8)
+                .font(isCompact ? .headline : level == 1 ? .title.weight(.bold) : level == 2 ? .title2.weight(.semibold) : .title3.weight(.semibold))
+                .padding(.top, isCompact ? 2 : level == 1 ? 4 : 8)
         case .paragraph(let text):
             Text(inline(text)).lineSpacing(3)
         case .bullet(let text):

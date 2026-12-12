@@ -309,7 +309,7 @@ final class NoteFormatTarget {
 }
 
 /// Tells the Format menu which window the note editor is in.
-private struct WindowReader: NSViewRepresentable {
+struct WindowReader: NSViewRepresentable {
     var onChange: (NSWindow?) -> Void
 
     func makeNSView(context: Context) -> ReaderView {

@@ -85,6 +85,70 @@ enum DebugScenes {
         }
     }
 
+    /// Set by `--scene task-notes-format`: the open task's notes are formatted through the bar's code,
+    /// ⌘B and the Format menu, then left so the formatted view can be captured.
+    static var formatsTaskNotes = false
+
+    static func runTaskNotesFormatting(
+        perform: @escaping (NoteFormatAction) -> Void, select: @escaping (Range<Int>) -> Void,
+        text: @escaping () -> String, isEditing: @escaping () -> Bool
+    ) {
+        guard formatsTaskNotes else { return }
+        formatsTaskNotes = false
+        Task { @MainActor in
+            func range(of words: String) -> Range<Int>? {
+                let all = text()
+                guard let found = all.range(of: words) else { return nil }
+                let start = all.distance(from: all.startIndex, to: found.lowerBound)
+                return start..<(start + words.count)
+            }
+            @MainActor func menu() -> NSMenu? {
+                guard let format = NSApp.mainMenu?.item(withTitle: "Format")?.submenu else { return nil }
+                format.delegate?.menuNeedsUpdate?(format)
+                format.update()
+                return format
+            }
+            @MainActor func menuLine() -> String {
+                (menu()?.items ?? []).filter { ["Bold", "Checklist"].contains($0.title) }
+                    .map { "\($0.title)\($0.isEnabled ? "" : " (off)")\($0.state == .on ? " ✓" : "")" }.joined(separator: " | ")
+            }
+            try? await Task.sleep(for: .milliseconds(800))
+            NSLog("TASKNOTES before: editing %@, %@", "\(isEditing())", text().replacingOccurrences(of: "\n", with: " ⏎ "))
+            if let words = range(of: "Call before 5") { select(words); perform(.mark(.bold)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let start = range(of: "Passport photos"), let end = range(of: "Receipt") {
+                select(start.lowerBound..<end.upperBound); perform(.kind(.todo))
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let words = range(of: "two copies") { select(words); perform(.mark(.italic)) }
+            try? await Task.sleep(for: .milliseconds(300))
+            NSLog("TASKNOTES bar: editing %@, %@", "\(isEditing())", text().replacingOccurrences(of: "\n", with: " ⏎ "))
+            NSLog("TASKNOTES menu while typing: %@ — %@, responder %@", menuLine(), NoteFormatTarget.shared.debugState,
+                  NSApp.keyWindow?.firstResponder.map { String(describing: type(of: $0)) } ?? "none")
+            if let words = range(of: "forms") { select(words) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let window = NSApp.keyWindow,
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "b", charactersIgnoringModifiers: "b", isARepeat: false, keyCode: 11) {
+                let handled = window.performKeyEquivalent(with: event) || NSApp.mainMenu?.performKeyEquivalent(with: event) == true
+                NSLog("TASKNOTES cmd-B handled %@", "\(handled)")
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            NSLog("TASKNOTES after cmd-B: %@", text().replacingOccurrences(of: "\n", with: " ⏎ "))
+            if let words = range(of: "**forms**") { select(words) }
+            try? await Task.sleep(for: .milliseconds(300))
+            if let format = menu(), let bold = format.items.firstIndex(where: { $0.title == "Bold" }) {
+                format.performActionForItem(at: bold)
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            NSLog("TASKNOTES after menu Bold: %@", text().replacingOccurrences(of: "\n", with: " ⏎ "))
+            // Click away: the notes go back to showing formatted and the menu greys out.
+            if CommandLine.arguments.contains("--stay") { return }
+            NSApp.keyWindow?.makeFirstResponder(nil)
+            try? await Task.sleep(for: .milliseconds(700))
+            NSLog("TASKNOTES after leaving: editing %@, menu %@", "\(isEditing())", menuLine())
+        }
+    }
+
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
         if arguments.contains("--dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
@@ -148,6 +212,16 @@ enum DebugScenes {
             showMenuBarPreview(store: store, app: app, finishFocus: true)
         case "quick-add":
             app.openQuickAdd()
+        case "task-notes-format", "task-notes-view":
+            // Plain lines, as Reminders keeps them; the view scene adds formatting to show it rendered.
+            guard var task = store.tasks.first(where: { !$0.isDone }) else { break }
+            task.notes = arguments[index + 1] == "task-notes-view"
+                ? "Bring the **forms**\n**Call before 5**\nAsk for *two copies*\n- [ ] Passport photos\n- [x] Receipt"
+                : "Bring the forms\nCall before 5\nAsk for two copies\nPassport photos\nReceipt"
+            store.saveTask(task)
+            formatsTaskNotes = arguments[index + 1] == "task-notes-format"
+            app.selection = .tasks
+            app.selectedTaskID = task.id
         case "markdown-format":
             formatsMarkdown = true
             app.selection = .notes

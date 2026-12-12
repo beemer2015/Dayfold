@@ -14,14 +14,16 @@ enum MarkdownBlock: Equatable {
 }
 
 enum MarkdownParser {
-    static func blocks(_ source: String) -> [MarkdownBlock] {
+    /// `keepsLineBreaks` keeps each line of a paragraph on its own line, as a task's plain notes (and
+    /// Reminders) show them, rather than joining them the way Markdown does.
+    static func blocks(_ source: String, keepsLineBreaks: Bool = false) -> [MarkdownBlock] {
         var blocks: [MarkdownBlock] = []
         var paragraph: [String] = []
         var code: [String]?
 
         func flush() {
             if !paragraph.isEmpty {
-                blocks.append(.paragraph(paragraph.joined(separator: " ")))
+                blocks.append(.paragraph(paragraph.joined(separator: keepsLineBreaks ? "\n" : " ")))
                 paragraph = []
             }
         }

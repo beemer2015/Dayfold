@@ -5,12 +5,33 @@ struct FormattingBar: View {
     var marks: RichMarks
     var kind: RichBlock.Kind
     var perform: (NoteFormatAction) -> Void
+    /// The short bar for a task's notes: bold, italic, strikethrough and the three lists. Underline and
+    /// highlight are left out because Reminders would show their `<u>` and `<mark>` tags.
+    var isCompact = false
 
     private static let styles: [(kind: RichBlock.Kind, name: String)] = [
         (.paragraph, "Body"), (.heading1, "Title"), (.heading2, "Heading"), (.heading3, "Subheading"),
     ]
 
     var body: some View {
+        if isCompact {
+            HStack(spacing: 2) {
+                mark(.bold, "bold", "Bold (⌘B)")
+                mark(.italic, "italic", "Italic (⌘I)")
+                mark(.strikethrough, "strikethrough", "Strikethrough (⇧⌘X)")
+                separator
+                block(.bullet, "list.bullet", "Bulleted list (⇧⌘7)")
+                block(.numbered, "list.number", "Numbered list (⇧⌘9)")
+                block(.todo, "checklist", "Checklist (⇧⌘L)")
+            }
+            .fixedSize()
+            .focusable(false)
+        } else {
+            fullBar
+        }
+    }
+
+    private var fullBar: some View {
         HStack(spacing: 2) {
             Menu {
                 ForEach(Self.styles, id: \.kind) { style in
