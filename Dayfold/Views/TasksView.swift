@@ -143,14 +143,15 @@ struct TaskDetailView: View {
                         displayedComponents: draft.hasTime ? [.date, .hourAndMinute] : [.date]
                     )
                     Toggle("Include a time", isOn: hasTimeBinding)
-                    Picker("Repeat", selection: $draft.repeatRule) {
-                        Text("Never").tag(RepeatRule?.none)
-                        Divider()
-                        ForEach(RepeatRule.choices) { Text($0.label).tag(RepeatRule?.some($0)) }
-                        if draft.repeatRule == .custom {
-                            Text("Custom (set in Reminders)").tag(RepeatRule?.some(.custom))
+                    if draft.hasTime {
+                        Picker("Alert", selection: $draft.alertBefore) {
+                            Text(PlannerTask.alertLabel(nil)).tag(Int?.none)
+                            Divider()
+                            ForEach(PlannerTask.alertChoices, id: \.self) { Text(PlannerTask.alertLabel($0)).tag(Int?.some($0)) }
                         }
+                        .help("When you're alerted about this task")
                     }
+                    RepeatPicker(rule: $draft.repeatRule, start: draft.due)
                 }
                 Picker("Estimate", selection: $draft.estimate) {
                     Text("None").tag(Int?.none)

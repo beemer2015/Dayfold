@@ -49,9 +49,28 @@ struct PlannerTask: Identifiable, Codable, Hashable {
     var repeatRule: RepeatRule?
     /// How long the task is expected to take, in minutes. nil when no one has said.
     var estimate: Int?
+    /// How many minutes before its due time the task alerts. nil alerts at the time itself. Only used
+    /// for a task with a time.
+    var alertBefore: Int?
 
     /// The lengths offered when choosing an estimate.
     static let estimateChoices = [15, 30, 45, 60, 90, 120, 180, 240]
+    /// How early an alert can come, in minutes.
+    static let alertChoices = [5, 10, 15, 30, 60, 120, 1_440]
+
+    /// When the task's alert goes off: nil for a task without a time.
+    var alertDate: Date? {
+        guard hasTime, let due else { return nil }
+        return due.addingTimeInterval(Double(-(alertBefore ?? 0) * 60))
+    }
+
+    /// "At the time", "15 minutes before", "1 hour before", "1 day before".
+    static func alertLabel(_ minutes: Int?) -> String {
+        guard let minutes, minutes > 0 else { return "At the time" }
+        if minutes % 1_440 == 0 { return minutes == 1_440 ? "1 day before" : "\(minutes / 1_440) days before" }
+        if minutes % 60 == 0 { return minutes == 60 ? "1 hour before" : "\(minutes / 60) hours before" }
+        return minutes == 1 ? "1 minute before" : "\(minutes) minutes before"
+    }
     /// The room a task is given on the calendar when it has no estimate.
     static let defaultMinutes = 30
 

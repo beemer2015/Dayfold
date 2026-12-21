@@ -15,6 +15,7 @@ struct EntryDetailBar: View {
     var onDone: () -> Void = {}
 
     @State private var showsWhen = false
+    @State private var showsCustomRepeat = false
 
     var body: some View {
         FlowLayout(spacing: 6) {
@@ -136,11 +137,24 @@ struct EntryDetailBar: View {
             ForEach(RepeatRule.choices, id: \.self) { rule in
                 Button(rule.label) { choices.repeatRule = .some(rule) }
             }
+            Divider()
+            Button("Custom…") { showsCustomRepeat = true }
         } label: {
             Label(entry.repeatRule?.label ?? "Repeat", systemImage: "repeat")
         }
         .pillMenu(isSet: entry.repeatRule != nil)
         .help("Repeat it")
+        .popover(isPresented: $showsCustomRepeat, arrowEdge: .bottom) {
+            RepeatRuleEditor(rule: entry.repeatRule, start: entry.day ?? Date().startOfDay) { rule in
+                choices.repeatRule = .some(rule)
+                showsCustomRepeat = false
+            } cancel: {
+                showsCustomRepeat = false
+            }
+        }
+        .onChange(of: showsCustomRepeat) { _, isShown in
+            if !isShown { onDone() }
+        }
     }
 
     private var priorityMenu: some View {

@@ -292,6 +292,30 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         }
     }
 
+    func testAnAlertBeforeTheTimeIsReadBackAndFollowsTheTime() {
+        let nine = at(today.addingDays(1), 9)
+        let quarterTo = nine.addingMinutes(-15), dayBefore = nine.addingDays(-1)
+        XCTAssertEqual(EventKitSource.alertLead(alerts: [nine], due: nine), 0)
+        XCTAssertEqual(EventKitSource.alertLead(alerts: [quarterTo], due: nine), 15)
+        XCTAssertEqual(EventKitSource.alertLead(alerts: [dayBefore], due: nine), 1_440)
+        XCTAssertEqual(EventKitSource.alertLead(alerts: [nil, quarterTo, nine], due: nine), 0, "the one at the time goes with it")
+        XCTAssertNil(EventKitSource.alertLead(alerts: [nine.addingMinutes(-7)], due: nine), "not one Dayfold offers")
+        XCTAssertNil(EventKitSource.alertLead(alerts: [], due: nine))
+
+        // Changed from "at the time" to "15 minutes before": the alert moves, none is added twice.
+        var task = PlannerTask(title: "Call", due: nine, hasTime: true, folderID: "f")
+        task.alertBefore = 15
+        let moved = EventKitSource.alertChange(alerts: [nine], oldTime: nine, newTime: task.alertDate)
+        XCTAssertEqual(moved.remove, [0])
+        XCTAssertEqual(moved.add, quarterTo)
+        // The time then moves an hour later: the early alert keeps its distance.
+        task.due = nine.addingMinutes(60)
+        let lead = EventKitSource.alertLead(alerts: [quarterTo], due: nine) ?? 0
+        let followed = EventKitSource.alertChange(alerts: [quarterTo], oldTime: nine.addingMinutes(-lead), newTime: task.alertDate)
+        XCTAssertEqual(followed.remove, [0])
+        XCTAssertEqual(followed.add, quarterTo.addingMinutes(60))
+    }
+
     func testADueTimeCarriesItsTimeZoneButADueDayDoesNot() {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!

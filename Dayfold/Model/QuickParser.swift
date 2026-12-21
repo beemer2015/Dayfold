@@ -40,7 +40,7 @@ struct ParsedEntry: Equatable {
 ///
 /// Understands: `#tags`, `!low` / `!med` / `!high` (or `!`, `!!`, `!!!`), `for 1h30m`, `today`,
 /// `tomorrow`, `tonight`, weekday names, `next fri`, `next week`, `in 3 days`, `12 dec`, `dec 12`,
-/// `2026-12-25`, repeats (`daily`, `every week`, `every 2 weeks`, `every fri`), clock times (`9:30`, `3pm`, `at 5`, `noon`) and ranges (`9-10am`, `14:00-15:30`).
+/// `2026-12-25`, repeats (`daily`, `every week`, `every 3 days`, `every fri`, `every mon and thu`, `every last fri`), clock times (`9:30`, `3pm`, `at 5`, `noon`) and ranges (`9-10am`, `14:00-15:30`).
 /// A leading `task:`, `event:` or `note:` forces the kind.
 struct QuickParser {
     var calendar: Calendar = .current
@@ -113,18 +113,42 @@ struct QuickParser {
                         used[i + 1] = true
                         continue
                     }
-                    if ["2", "two", "other"].contains(next), i + 2 < tokens.count, ["week", "weeks"].contains(lower[i + 2]) {
-                        entry.repeatRule = .biweekly
+                    // every 3 days, every other week, every 6 months
+                    if let count = next == "other" ? 2 : Self.count(next), i + 2 < tokens.count, !used[i + 2],
+                       let unit = Self.unitWord(lower[i + 2]) {
+                        entry.repeatRule = RepeatRule(unit: unit, interval: count)
                         used[i] = true
                         used[i + 1] = true
                         used[i + 2] = true
                         continue
                     }
-                    if let weekday = Self.weekday(next) {
-                        entry.repeatRule = .weekly
-                        entry.day = upcoming(weekday, from: today)
+                    // every last fri, every second tuesday
+                    if let week = Self.ordinal(next), i + 2 < tokens.count, !used[i + 2], let weekday = Self.weekday(lower[i + 2]) {
+                        let rule = RepeatRule(unit: .month, weekdays: [weekday], weekOfMonth: week)
+                        entry.repeatRule = rule
+                        entry.day = (0..<62).lazy.compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
+                            .first { Recurrence.isInSeries($0, rule: rule, calendar: calendar) }
                         used[i] = true
                         used[i + 1] = true
+                        used[i + 2] = true
+                        continue
+                    }
+                    // every fri, every mon and thu, every mon, wed, fri
+                    if let weekday = Self.weekday(next) {
+                        var days: Set<Int> = [weekday]
+                        var last = i + 1
+                        var j = i + 2
+                        while j < tokens.count, !used[j] {
+                            if lower[j] == "and" || lower[j] == "&" { j += 1; continue }
+                            guard let more = Self.weekday(lower[j]) else { break }
+                            days.insert(more)
+                            last = j
+                            j += 1
+                        }
+                        let first = days.map { upcoming($0, from: today) }.min() ?? upcoming(weekday, from: today)
+                        entry.repeatRule = RepeatRule(unit: .week, weekdays: days).normalized(start: first, calendar: calendar)
+                        entry.day = first
+                        for k in i...last { used[k] = true }
                         continue
                     }
                 }
@@ -352,6 +376,36 @@ struct QuickParser {
         case "fortnight": .biweekly
         case "month": .monthly
         case "year": .yearly
+        default: nil
+        }
+    }
+
+    /// The number after "every": "3", "three".
+    static func count(_ word: String) -> Int? {
+        if let number = Int(word) { return (1...99).contains(number) ? number : nil }
+        let words = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"]
+        return words.firstIndex(of: word).map { $0 + 1 }
+    }
+
+    /// "days", "week" and so on, after a number.
+    static func unitWord(_ word: String) -> RepeatRule.Unit? {
+        switch word {
+        case "day", "days": .day
+        case "week", "weeks": .week
+        case "month", "months": .month
+        case "year", "years": .year
+        default: nil
+        }
+    }
+
+    /// "first" to "fourth", or "last", before a weekday.
+    static func ordinal(_ word: String) -> Int? {
+        switch word {
+        case "first", "1st": 1
+        case "second", "2nd": 2
+        case "third", "3rd": 3
+        case "fourth", "4th": 4
+        case "last": -1
         default: nil
         }
     }

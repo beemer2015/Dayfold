@@ -193,7 +193,7 @@ final class NewFeatureTests: XCTestCase {
     func testAddIntentCreatesWhatTheLineDescribes() async throws {
         let store = makeStore()
         IntentContext.store = store
-        var intent = AddToDayfoldIntent()
+        let intent = AddToDayfoldIntent()
         intent.text = "Call the bank tomorrow 3pm !high"
         _ = try await intent.perform()
         let task = try XCTUnwrap(store.tasks.first { $0.title == "Call the bank" })
@@ -208,7 +208,7 @@ final class NewFeatureTests: XCTestCase {
     }
 
     func testNoteIntentAndNotReadyError() async throws {
-        var intent = AddNoteToDayfoldIntent()
+        let intent = AddNoteToDayfoldIntent()
         intent.noteTitle = "Gift ideas"
         intent.text = "A good pen"
         do {

@@ -46,7 +46,7 @@ final class EventKitSource {
         let existing = ekEvent(for: event)
         let item = existing ?? EKEvent(eventStore: store)
         var span: EKSpan = scope == .future ? .futureEvents : .thisEvent
-        if event.repeatRule != Self.repeatRule(item.recurrenceRules), event.repeatRule != .custom {
+        if event.repeatRule != Self.repeatRule(item.recurrenceRules, start: item.startDate), event.repeatRule?.isCustom != true {
             item.recurrenceRules = event.repeatRule.flatMap(Self.ekRule).map { [$0] }
             span = .futureEvents
         }
@@ -104,7 +104,7 @@ final class EventKitSource {
             notes: item.notes ?? "",
             sourceID: sourceID,
             occurrenceStart: start,
-            repeatRule: repeatRule(item.recurrenceRules)
+            repeatRule: repeatRule(item.recurrenceRules, start: start)
         )
     }
 
@@ -135,12 +135,16 @@ final class EventKitSource {
         item.notes = task.notes.isEmpty ? nil : task.notes
         // A reminder only speaks up, here or on the phone, if it carries an alert: a due time alone is
         // silent. So a task with a time gets an alert at that time, and it follows the time around.
+        // The alert that goes with the old time may sit a little before it ("15 minutes before").
+        let alerts = (item.alarms ?? []).map(\.absoluteDate)
+        let oldDue = Self.timedDue(item.dueDateComponents)
+        let oldLead = oldDue.flatMap { Self.alertLead(alerts: alerts, due: $0) } ?? 0
         let change = Self.alertChange(
-            alerts: (item.alarms ?? []).map(\.absoluteDate),
-            oldTime: Self.timedDue(item.dueDateComponents),
+            alerts: alerts,
+            oldTime: oldDue?.addingTimeInterval(Double(-oldLead * 60)),
             // Ticking a task off leaves its alert be: a finished reminder is silent anyway, and one
             // that repeats needs its alert for the next time round.
-            newTime: task.hasTime ? task.due : nil
+            newTime: task.alertDate
         )
         let alarms = item.alarms ?? []
         for index in change.remove where alarms.indices.contains(index) { item.removeAlarm(alarms[index]) }
@@ -153,7 +157,8 @@ final class EventKitSource {
             item.dueDateComponents = task.due.map { Self.dueParts($0, hasTime: task.hasTime) }
         }
         if Self.priority(item.priority) != task.priority { item.priority = Self.ekPriority(task.priority) }
-        if task.repeatRule != Self.repeatRule(item.recurrenceRules), task.repeatRule != .custom {
+        let oldDay = item.dueDateComponents.flatMap { Calendar.current.date(from: $0) }
+        if task.repeatRule != Self.repeatRule(item.recurrenceRules, start: oldDay), task.repeatRule?.isCustom != true {
             // Reminders only repeats something that has a due date.
             item.recurrenceRules = task.due == nil ? nil : task.repeatRule.flatMap(Self.ekRule).map { [$0] }
         }
@@ -190,6 +195,15 @@ final class EventKitSource {
         guard let due, let current = Calendar.current.date(from: existing) else { return true }
         if existing.hour != nil, existing.timeZone == nil { return true }
         return (existing.hour != nil) != hasTime || abs(current.timeIntervalSince(due)) >= 1
+    }
+
+    /// How many minutes before `due` the reminder's own alert sits: 0 for one at the time, one of the
+    /// offered choices for one a little before, nil when it has neither.
+    nonisolated static func alertLead(alerts: [Date?], due: Date) -> Int? {
+        ([0] + PlannerTask.alertChoices).first { lead in
+            let moment = due.addingTimeInterval(Double(-lead * 60))
+            return alerts.contains { $0.map { abs($0.timeIntervalSince(moment)) < 60 } ?? false }
+        }
     }
 
     /// The moment a reminder is due, if its due date has a time of day.
@@ -277,9 +291,13 @@ final class EventKitSource {
     nonisolated static func mapReminder(_ item: EKReminder) -> PlannerTask {
         var due: Date?
         var hasTime = false
+        var alertBefore: Int?
         if let parts = item.dueDateComponents {
             due = Calendar.current.date(from: parts)
             hasTime = parts.hour != nil
+        }
+        if hasTime, let due, let lead = alertLead(alerts: (item.alarms ?? []).map(\.absoluteDate), due: due), lead > 0 {
+            alertBefore = lead
         }
         return PlannerTask(
             id: item.calendarItemIdentifier,
@@ -291,51 +309,70 @@ final class EventKitSource {
             completedAt: item.completionDate,
             priority: priority(item.priority),
             folderID: item.calendar?.calendarIdentifier ?? "",
-            repeatRule: repeatRule(item.recurrenceRules)
+            repeatRule: repeatRule(item.recurrenceRules, start: due),
+            alertBefore: alertBefore
         )
     }
 
     // MARK: Conversions
 
-    /// Dayfold's name for an Apple repeat pattern, `.custom` for one it has no name for, nil for none.
-    nonisolated static func repeatRule(_ rules: [EKRecurrenceRule]?) -> RepeatRule? {
+    /// Dayfold's form of an Apple repeat pattern, `.custom` for one it can't show, nil for none.
+    /// - Parameter start: When the series begins, so "weekly on Tuesday" for one that begins on a
+    ///   Tuesday reads as plain "every week".
+    nonisolated static func repeatRule(_ rules: [EKRecurrenceRule]?, start: Date? = nil) -> RepeatRule? {
         guard let rule = rules?.first else { return nil }
         guard rules?.count == 1 else { return .custom }
-        let days = Set((rule.daysOfTheWeek ?? []).map(\.dayOfTheWeek))
-        let isPlain = (rule.daysOfTheMonth ?? []).count <= 1 && (rule.setPositions ?? []).isEmpty
-            && (rule.monthsOfTheYear ?? []).count <= 1 && (rule.weeksOfTheYear ?? []).isEmpty
-            && (rule.daysOfTheYear ?? []).isEmpty
-            && !(rule.daysOfTheWeek ?? []).contains { $0.weekNumber != 0 }
-        guard isPlain else { return .custom }
-        switch (rule.frequency, rule.interval) {
-        case (.daily, 1) where days.isEmpty: return .daily
-        case (.weekly, 1) where days == weekdaySet: return .weekdays
-        case (.weekly, 1) where days.count <= 1: return .weekly
-        case (.weekly, 2) where days.count <= 1: return .biweekly
-        case (.monthly, 1) where days.isEmpty: return .monthly
-        case (.yearly, 1) where days.isEmpty: return .yearly
-        default: return .custom
+        let days = rule.daysOfTheWeek ?? []
+        let positions = rule.setPositions ?? []
+        guard (rule.daysOfTheMonth ?? []).count <= 1, (rule.monthsOfTheYear ?? []).count <= 1,
+              (rule.weeksOfTheYear ?? []).isEmpty, (rule.daysOfTheYear ?? []).isEmpty else { return .custom }
+        let interval = max(1, rule.interval)
+        switch rule.frequency {
+        case .daily where days.isEmpty && positions.isEmpty:
+            return RepeatRule(unit: .day, interval: interval)
+        case .weekly where positions.isEmpty && days.allSatisfy({ $0.weekNumber == 0 }):
+            let weekdays = Set(days.map(\.dayOfTheWeek.rawValue))
+            // Without a start, one day is taken to be the day the series begins on.
+            let plain = start == nil && weekdays.count == 1
+            return RepeatRule(unit: .week, interval: interval, weekdays: plain ? [] : weekdays).normalized(start: start)
+        case .monthly where days.isEmpty && positions.isEmpty:
+            return RepeatRule(unit: .month, interval: interval)
+        case .monthly where days.count == 1:
+            // "The last Friday" comes either as a numbered day or as a day with a position.
+            let day = days[0]
+            let week = day.weekNumber != 0 && positions.isEmpty ? day.weekNumber
+                : day.weekNumber == 0 && positions.count == 1 ? positions[0].intValue : 0
+            guard RepeatRule.ordinals.contains(week) else { return .custom }
+            return RepeatRule(unit: .month, interval: interval, weekdays: [day.dayOfTheWeek.rawValue], weekOfMonth: week)
+        case .yearly where days.isEmpty && positions.isEmpty:
+            return RepeatRule(unit: .year, interval: interval)
+        default:
+            return .custom
         }
     }
 
     nonisolated static func ekRule(_ rule: RepeatRule) -> EKRecurrenceRule? {
-        switch rule {
-        case .daily: EKRecurrenceRule(recurrenceWith: .daily, interval: 1, end: nil)
-        case .weekdays:
-            EKRecurrenceRule(
-                recurrenceWith: .weekly, interval: 1,
-                daysOfTheWeek: [EKWeekday.monday, .tuesday, .wednesday, .thursday, .friday].map { EKRecurrenceDayOfWeek($0) },
+        guard !rule.isCustom else { return nil }
+        func days(_ weekdays: Set<Int>, week: Int = 0) -> [EKRecurrenceDayOfWeek] {
+            weekdays.sorted().compactMap(EKWeekday.init(rawValue:)).map { EKRecurrenceDayOfWeek($0, weekNumber: week) }
+        }
+        switch rule.unit {
+        case .day: return EKRecurrenceRule(recurrenceWith: .daily, interval: rule.interval, end: nil)
+        case .week where !rule.weekdays.isEmpty:
+            return EKRecurrenceRule(
+                recurrenceWith: .weekly, interval: rule.interval, daysOfTheWeek: days(rule.weekdays),
                 daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil
             )
-        case .weekly: EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, end: nil)
-        case .biweekly: EKRecurrenceRule(recurrenceWith: .weekly, interval: 2, end: nil)
-        case .monthly: EKRecurrenceRule(recurrenceWith: .monthly, interval: 1, end: nil)
-        case .yearly: EKRecurrenceRule(recurrenceWith: .yearly, interval: 1, end: nil)
-        case .custom: nil
+        case .week: return EKRecurrenceRule(recurrenceWith: .weekly, interval: rule.interval, end: nil)
+        case .month where rule.weekOfMonth != nil:
+            return EKRecurrenceRule(
+                recurrenceWith: .monthly, interval: rule.interval, daysOfTheWeek: days(rule.weekdays, week: rule.weekOfMonth ?? 0),
+                daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil
+            )
+        case .month: return EKRecurrenceRule(recurrenceWith: .monthly, interval: rule.interval, end: nil)
+        case .year: return EKRecurrenceRule(recurrenceWith: .yearly, interval: rule.interval, end: nil)
         }
     }
-
-    private nonisolated static let weekdaySet: Set<EKWeekday> = [.monday, .tuesday, .wednesday, .thursday, .friday]
 
     /// EventKit uses 1–4 for high, 5 for medium, 6–9 for low and 0 for none.
     nonisolated static func priority(_ value: Int) -> Priority {

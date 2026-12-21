@@ -166,10 +166,13 @@ enum NotificationPlanner {
 
         if settings.alertsForTasks(in: input.mode) {
             for task in open where task.hasTime {
-                guard let due = task.due, inWindow(due) else { continue }
+                guard let fire = task.alertDate, inWindow(fire) else { continue }
+                let lead = max(0, task.alertBefore ?? 0)
+                let body = lead == 0 ? "Due now" : lead >= 1_440 ? "Due \(DayText.relative(task.due ?? fire).lowercased()) at \(DayText.time(task.due ?? fire))"
+                    : "Due in \(DayText.duration(minutes: lead))"
                 planned.append(PlannedNotification(
-                    id: "\(identifierPrefix)task.\(task.id)", kind: .taskDue, fireDate: due,
-                    title: task.title, body: "Due now", taskID: task.id
+                    id: "\(identifierPrefix)task.\(task.id)", kind: .taskDue, fireDate: fire,
+                    title: task.title, body: body, taskID: task.id
                 ))
             }
             let untimed = Dictionary(grouping: open.filter { !$0.hasTime && $0.due != nil }) {

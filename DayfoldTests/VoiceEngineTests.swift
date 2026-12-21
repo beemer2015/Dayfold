@@ -6,10 +6,10 @@ import XCTest
 /// Voice notes, part 3: the real on-device engine, still with no microphone.
 @MainActor
 final class VoiceEngineTests: XCTestCase {
-    /// Speech is synthesised into a file, then read back by the real on-device transcriber, inside the app's sandbox.
+    /// A spoken clip is read back by the real on-device transcriber, inside the app's sandbox.
     /// Anything that depends on this Mac (no model, no voice, the engine refusing) is a skip with the reason,
     /// never a failure, and every wait is bounded, so this test cannot hang or redden the suite by itself.
-    func testSynthesisedSpeechIsTranscribedOnThisMac() async throws {
+    func testSpokenClipIsTranscribedOnThisMac() async throws {
         let engine = OnDeviceTranscriber()
         let english = Locale(identifier: "en-US")
         let readiness = await engine.readiness(for: english)
@@ -27,13 +27,12 @@ final class VoiceEngineTests: XCTestCase {
         let note = store.addNote(title: "Spoken")
         var recording = NoteRecording(fileName: VoiceFiles.fileName(for: UUID()), duration: 0)
         let url = folder.appendingPathComponent(recording.fileName)
-        do {
-            recording.duration = try await VoiceDebug.renderSpeech("Remember to book the dentist on Friday.", to: url)
-        } catch {
-            throw XCTSkip("Couldn't synthesise a spoken clip here: \(error)")
-        }
-        guard recording.duration > 1 else { throw XCTSkip("Speech synthesis produced no audio here.") }
-        XCTAssertEqual(try XCTUnwrap(VoiceNotes.audioDuration(of: url)), recording.duration, accuracy: 0.2)
+        // A clip made once with `say`: since macOS 27.3, synthesising speech into a file never finishes
+        // inside the test host, so the spoken words come with the tests instead.
+        let clip = try XCTUnwrap(Bundle(for: Self.self).url(forResource: "SpokenReminder", withExtension: "m4a"), "the clip is missing from the test bundle")
+        try FileManager.default.copyItem(at: clip, to: url)
+        recording.duration = try XCTUnwrap(VoiceNotes.audioDuration(of: url))
+        XCTAssertGreaterThan(recording.duration, 1)
 
         store.attach(recording, toNote: note.id)
         voice.transcribe(recording.id, inNote: note.id)

@@ -291,7 +291,9 @@ enum DebugScenes {
                 }
                 // The button follows the mouse until it is let go, so the release is queued first.
                 if let down = press(.leftMouseDown), let up = press(.leftMouseUp) {
-                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { NSApp.postEvent(up, atStart: false) }
+                    // Posted from another thread while the button holds the main one; nothing else touches it.
+                    nonisolated(unsafe) let release = up
+                    DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { NSApp.postEvent(release, atStart: false) }
                     button.mouseDown(with: down)
                 }
                 try? await Task.sleep(for: .milliseconds(800))
@@ -470,6 +472,32 @@ enum DebugScenes {
             let after = store.events.first { $0.id == id }
             print("DRAG \(before.title): \(DayText.time(before.start)) -> \(after.map { DayText.time($0.start) } ?? "gone")")
             fflush(stdout)
+        case "task-alert":
+            // A timed task that alerts early and repeats on chosen days, as the inspector shows it.
+            guard var task = store.tasks.first(where: { !$0.isDone }) else { break }
+            task.due = Date().startOfDay.addingDays(1).addingMinutes(17 * 60 + 30)
+            task.hasTime = true
+            task.alertBefore = 15
+            task.repeatRule = RepeatRule(unit: .week, weekdays: [2, 4, 6])
+            store.saveTask(task)
+            app.selection = .tasks
+            app.selectedTaskID = task.id
+        case "custom-repeat-week", "custom-repeat-month":
+            let start = Date().startOfDay.addingMinutes(9 * 60)
+            let rule = arguments[index + 1] == "custom-repeat-week"
+                ? RepeatRule(unit: .week, interval: 2, weekdays: [3, 5])
+                : RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1)
+            let host = NSHostingView(rootView: RepeatRuleEditor(rule: rule, start: start) { picked in
+                print("PICKED \(picked.label)")
+                fflush(stdout)
+            } cancel: {})
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 260), styleMask: [.titled], backing: .buffered, defer: false)
+            window.title = "Custom Repeat"
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            window.center()
+            window.makeKeyAndOrderFront(nil)
+            previewWindow = window
         case "repeat-editor":
             app.selection = .calendar
             app.editingEvent = store.events.first { $0.isRepeating }

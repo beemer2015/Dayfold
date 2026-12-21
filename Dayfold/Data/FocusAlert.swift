@@ -7,14 +7,13 @@ enum FocusAlert {
     @MainActor
     static func post(title: String, detail: String) {
         NSSound(named: "Glass")?.play()
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
+        UNUserNotificationCenter.current().getNotificationSettings { settings in
             guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
             let content = UNMutableNotificationContent()
             content.title = title
             content.body = detail
             // The sound has already played; a second one from the banner would double it.
-            center.add(UNNotificationRequest(identifier: "dayfold.focus.finished", content: content, trigger: nil))
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "dayfold.focus.finished", content: content, trigger: nil))
         }
     }
 }

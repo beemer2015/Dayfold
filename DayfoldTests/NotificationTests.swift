@@ -67,6 +67,36 @@ final class NotificationPlannerTests: XCTestCase {
         XCTAssertEqual(alert.userInfo, ["kind": "taskDue", "taskID": "t1"])
     }
 
+    func testATaskCanAlertBeforeItsTime() throws {
+        var early = task("Leave for the airport", id: "t2", due: at(0, 17), hasTime: true)
+        early.alertBefore = 30
+        var dayAhead = task("Renew passport", id: "t3", due: at(2, 10), hasTime: true)
+        dayAhead.alertBefore = 1_440
+        let planned = plan(tasks: [early, dayAhead])
+        let first = try XCTUnwrap(planned.first { $0.taskID == "t2" })
+        XCTAssertEqual(first.fireDate, at(0, 16, 30))
+        XCTAssertEqual(first.body, "Due in 30 min")
+        let second = try XCTUnwrap(planned.first { $0.taskID == "t3" })
+        XCTAssertEqual(second.fireDate, at(1, 10))
+        XCTAssertTrue(second.body.hasPrefix("Due "), second.body)
+        // An alert whose moment has passed is not given, even though the task itself is still ahead.
+        var late = task("Soon", due: at(0, 7, 20), hasTime: true)
+        late.alertBefore = 60
+        XCTAssertTrue(plan(tasks: [late]).isEmpty)
+    }
+
+    func testAlertChoicesReadNaturally() {
+        XCTAssertEqual(PlannerTask.alertLabel(nil), "At the time")
+        XCTAssertEqual(PlannerTask.alertLabel(0), "At the time")
+        XCTAssertEqual(PlannerTask.alertLabel(5), "5 minutes before")
+        XCTAssertEqual(PlannerTask.alertLabel(60), "1 hour before")
+        XCTAssertEqual(PlannerTask.alertLabel(120), "2 hours before")
+        XCTAssertEqual(PlannerTask.alertLabel(1_440), "1 day before")
+        var untimed = task("Someday", due: at(1))
+        untimed.alertBefore = 15
+        XCTAssertNil(untimed.alertDate, "only a task with a time alerts at a time")
+    }
+
     func testPastDoneFarOffAndUndatedTasksGetNoAlert() {
         let planned = plan(tasks: [
             task("earlier today", due: at(0, 6), hasTime: true),

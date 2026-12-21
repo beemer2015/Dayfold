@@ -66,6 +66,94 @@ final class RecurrenceTests: XCTestCase {
         )
     }
 
+    func testEveryFewDaysWeeksMonthsAndYears() {
+        let first = date(2026, 12, 1, 9) // a Tuesday
+        XCTAssertEqual(
+            starts(RepeatRule(unit: .day, interval: 3), first: first, from: date(2026, 12, 2), to: date(2026, 12, 11)),
+            [date(2026, 12, 4, 9), date(2026, 12, 7, 9), date(2026, 12, 10, 9)]
+        )
+        XCTAssertEqual(
+            starts(RepeatRule(unit: .month, interval: 3), first: first, from: date(2026, 12, 2), to: date(2027, 7, 1)),
+            [date(2027, 3, 1, 9), date(2027, 6, 1, 9)]
+        )
+        XCTAssertEqual(
+            starts(RepeatRule(unit: .year, interval: 2), first: first, from: date(2027, 1, 1), to: date(2031, 1, 1)),
+            [date(2028, 12, 1, 9), date(2030, 12, 1, 9)]
+        )
+        // Begun long ago, still found without walking from the start.
+        XCTAssertEqual(
+            starts(RepeatRule(unit: .day, interval: 10), first: date(2016, 1, 1, 9), from: date(2026, 12, 1), to: date(2026, 12, 11)),
+            [date(2026, 12, 4, 9)]
+        )
+    }
+
+    func testChosenDaysOfTheWeek() {
+        let first = date(2026, 12, 1, 7) // a Tuesday
+        let monWedFri = RepeatRule(unit: .week, weekdays: [2, 4, 6])
+        // The first one counts even though it's a Tuesday; after that only the chosen days.
+        XCTAssertEqual(
+            starts(monWedFri, first: first, from: date(2026, 12, 1), to: date(2026, 12, 8)),
+            [first, date(2026, 12, 2, 7), date(2026, 12, 4, 7), date(2026, 12, 7, 7)]
+        )
+        // Every other week, on Tuesday and Thursday.
+        let fortnightly = RepeatRule(unit: .week, interval: 2, weekdays: [3, 5])
+        XCTAssertEqual(
+            starts(fortnightly, first: first, from: date(2026, 12, 1), to: date(2026, 12, 25)),
+            [first, date(2026, 12, 3, 7), date(2026, 12, 15, 7), date(2026, 12, 17, 7)]
+        )
+        XCTAssertEqual(Recurrence.next(after: first, rule: monWedFri, now: first, calendar: calendar), date(2026, 12, 2, 7))
+    }
+
+    func testADayOfTheWeekInTheMonth() {
+        let lastFriday = RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1)
+        let first = date(2026, 12, 25, 18) // the last Friday of December
+        XCTAssertEqual(
+            starts(lastFriday, first: first, from: date(2026, 12, 1), to: date(2027, 4, 1)),
+            [first, date(2027, 1, 29, 18), date(2027, 2, 26, 18), date(2027, 3, 26, 18)]
+        )
+        // Set up early in a month, the same month's one comes next.
+        XCTAssertEqual(Recurrence.next(after: date(2027, 1, 5, 18), rule: lastFriday, now: date(2027, 1, 5), calendar: calendar), date(2027, 1, 29, 18))
+        let secondTuesday = RepeatRule(unit: .month, interval: 2, weekdays: [3], weekOfMonth: 2)
+        XCTAssertEqual(
+            starts(secondTuesday, first: date(2026, 12, 8, 9), from: date(2026, 12, 9), to: date(2027, 6, 1)),
+            [date(2027, 2, 9, 9), date(2027, 4, 13, 9)]
+        )
+        XCTAssertTrue(Recurrence.isInSeries(date(2027, 1, 29), rule: lastFriday, calendar: calendar))
+        XCTAssertFalse(Recurrence.isInSeries(date(2027, 1, 22), rule: lastFriday, calendar: calendar))
+    }
+
+    func testRulesReadNaturally() {
+        XCTAssertEqual(RepeatRule.weekly.label, "Every week")
+        XCTAssertEqual(RepeatRule.biweekly.label, "Every 2 weeks")
+        XCTAssertEqual(RepeatRule.weekdays.label, "Every weekday")
+        XCTAssertEqual(RepeatRule(unit: .day, interval: 3).label, "Every 3 days")
+        XCTAssertEqual(RepeatRule(unit: .week, weekdays: [2, 5]).label, "Every week on Monday and Thursday")
+        XCTAssertEqual(RepeatRule(unit: .week, weekdays: [2, 4, 6]).label, "Every week on Mon, Wed, Fri")
+        XCTAssertEqual(RepeatRule(unit: .week, weekdays: [2, 4, 6]).shortLabel, "Mon, Wed, Fri")
+        XCTAssertEqual(RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1).label, "Every month on the last Friday")
+        XCTAssertEqual(RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1).shortLabel, "Last Friday")
+        XCTAssertEqual(RepeatRule(unit: .month, interval: 2, weekdays: [3], weekOfMonth: 2).label, "Every 2 months on the second Tuesday")
+        XCTAssertEqual(RepeatRule.custom.label, "Custom")
+        // One day, the day it begins on, is plain "every week".
+        XCTAssertEqual(RepeatRule(unit: .week, weekdays: [3]).normalized(start: date(2026, 12, 1), calendar: calendar), .weekly)
+        XCTAssertEqual(RepeatRule(unit: .week, weekdays: [4]).normalized(start: date(2026, 12, 1), calendar: calendar).weekdays, [4])
+    }
+
+    func testRulesSaveAsBeforeAndNewOnesRoundTrip() throws {
+        let encoder = JSONEncoder()
+        XCTAssertEqual(String(data: try encoder.encode(RepeatRule.weekly), encoding: .utf8), "\"weekly\"")
+        XCTAssertEqual(String(data: try encoder.encode(RepeatRule.biweekly), encoding: .utf8), "\"biweekly\"")
+        for name in ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly", "custom"] {
+            XCTAssertNoThrow(try JSONDecoder().decode(RepeatRule.self, from: Data("\"\(name)\"".utf8)), name)
+        }
+        for rule in [RepeatRule(unit: .day, interval: 3), RepeatRule(unit: .week, weekdays: [2, 4, 6]),
+                     RepeatRule(unit: .month, interval: 2, weekdays: [3], weekOfMonth: 2)] {
+            let back = try JSONDecoder().decode(RepeatRule.self, from: encoder.encode(rule))
+            XCTAssertEqual(back, rule)
+        }
+        XCTAssertThrowsError(try JSONDecoder().decode(RepeatRule.self, from: Data("\"hourly\"".utf8)))
+    }
+
     func testOccurrencesKeepTheirClockTimeAcrossAClockChange() {
         // Clocks in London go forward on 28 March 2027.
         let first = date(2027, 3, 26, 9)
@@ -266,6 +354,20 @@ final class RecurrenceTests: XCTestCase {
         XCTAssertEqual(parser.parse("Review every other week", now: now).repeatRule, .biweekly)
         XCTAssertEqual(parser.parse("Review every 2 weeks", now: now).title, "Review")
         XCTAssertEqual(parser.parse("Vitamins daily", now: now).repeatRule, .daily)
+        XCTAssertEqual(parser.parse("Review every 2 weeks", now: now).repeatRule, .biweekly)
+        let backup = parser.parse("Back up the laptop every 3 days", now: now)
+        XCTAssertEqual(backup.repeatRule, RepeatRule(unit: .day, interval: 3))
+        XCTAssertEqual(backup.title, "Back up the laptop")
+        XCTAssertEqual(parser.parse("Dentist check every six months", now: now).repeatRule, RepeatRule(unit: .month, interval: 6))
+        let gym = parser.parse("Gym every mon and thu 7am", now: now)
+        XCTAssertEqual(gym.repeatRule, RepeatRule(unit: .week, weekdays: [2, 5]))
+        XCTAssertEqual(gym.day, date(2026, 12, 3), "the first of those days still to come")
+        XCTAssertEqual(gym.title, "Gym")
+        XCTAssertEqual(parser.parse("Swim every mon, wed, fri", now: now).repeatRule, RepeatRule(unit: .week, weekdays: [2, 4, 6]))
+        let card = parser.parse("Pay the card every last fri", now: now)
+        XCTAssertEqual(card.repeatRule, RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1))
+        XCTAssertEqual(card.day, date(2026, 12, 25))
+        XCTAssertEqual(card.title, "Pay the card")
         let friday = parser.parse("Gym every fri 6pm", now: now)
         XCTAssertEqual(friday.repeatRule, .weekly)
         XCTAssertEqual(friday.day, date(2026, 12, 4))
@@ -287,34 +389,52 @@ final class RecurrenceTests: XCTestCase {
     // MARK: Apple's repeat rules
 
     func testRulesTranslateToAppleAndBack() {
-        for rule in RepeatRule.choices {
+        let more = [
+            RepeatRule(unit: .day, interval: 3), RepeatRule(unit: .week, weekdays: [2, 5]),
+            RepeatRule(unit: .week, interval: 2, weekdays: [3, 5]), RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1),
+            RepeatRule(unit: .month, interval: 2, weekdays: [3], weekOfMonth: 2), RepeatRule(unit: .year, interval: 2),
+        ]
+        for rule in RepeatRule.choices + more {
             let apple = EventKitSource.ekRule(rule)
-            XCTAssertNotNil(apple, rule.rawValue)
-            XCTAssertEqual(EventKitSource.repeatRule(apple.map { [$0] }), rule, rule.rawValue)
+            XCTAssertNotNil(apple, rule.label)
+            XCTAssertEqual(EventKitSource.repeatRule(apple.map { [$0] }), rule, rule.label)
         }
         XCTAssertNil(EventKitSource.ekRule(.custom))
         XCTAssertNil(EventKitSource.repeatRule(nil))
         XCTAssertNil(EventKitSource.repeatRule([]))
     }
 
-    func testAppleRulesWithoutADayfoldNameAreCustom() {
-        let everyThreeDays = EKRecurrenceRule(recurrenceWith: .daily, interval: 3, end: nil)
-        let lastFriday = EKRecurrenceRule(
-            recurrenceWith: .monthly, interval: 1, daysOfTheWeek: [EKRecurrenceDayOfWeek(.friday, weekNumber: -1)],
-            daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil
+    func testApplesOwnPatternsAreReadAndTheRestAreCustom() {
+        func rule(_ frequency: EKRecurrenceFrequency, interval: Int = 1, days: [EKRecurrenceDayOfWeek]? = nil,
+                  monthDays: [NSNumber]? = nil, positions: [NSNumber]? = nil) -> EKRecurrenceRule {
+            EKRecurrenceRule(
+                recurrenceWith: frequency, interval: interval, daysOfTheWeek: days, daysOfTheMonth: monthDays,
+                monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: positions, end: nil
+            )
+        }
+        XCTAssertEqual(EventKitSource.repeatRule([rule(.daily, interval: 3)]), RepeatRule(unit: .day, interval: 3))
+        XCTAssertEqual(
+            EventKitSource.repeatRule([rule(.monthly, days: [EKRecurrenceDayOfWeek(.friday, weekNumber: -1)])]),
+            RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1)
         )
-        let mondayAndThursday = EKRecurrenceRule(
-            recurrenceWith: .weekly, interval: 1, daysOfTheWeek: [EKRecurrenceDayOfWeek(.monday), EKRecurrenceDayOfWeek(.thursday)],
-            daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil
+        // Reminders writes "the last Friday" this way too.
+        XCTAssertEqual(
+            EventKitSource.repeatRule([rule(.monthly, days: [EKRecurrenceDayOfWeek(.friday)], positions: [-1])]),
+            RepeatRule(unit: .month, weekdays: [6], weekOfMonth: -1)
         )
-        let onTuesdays = EKRecurrenceRule(
-            recurrenceWith: .weekly, interval: 1, daysOfTheWeek: [EKRecurrenceDayOfWeek(.tuesday)],
-            daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil
+        XCTAssertEqual(
+            EventKitSource.repeatRule([rule(.weekly, days: [EKRecurrenceDayOfWeek(.monday), EKRecurrenceDayOfWeek(.thursday)])]),
+            RepeatRule(unit: .week, weekdays: [2, 5])
         )
-        XCTAssertEqual(EventKitSource.repeatRule([everyThreeDays]), .custom)
-        XCTAssertEqual(EventKitSource.repeatRule([lastFriday]), .custom)
-        XCTAssertEqual(EventKitSource.repeatRule([mondayAndThursday]), .custom)
+        // One day of the week: plain weekly when it is the day the series begins on.
+        let onTuesdays = rule(.weekly, days: [EKRecurrenceDayOfWeek(.tuesday)])
         XCTAssertEqual(EventKitSource.repeatRule([onTuesdays]), .weekly)
+        XCTAssertEqual(EventKitSource.repeatRule([onTuesdays], start: date(2026, 12, 1, 12)), .weekly)
+        XCTAssertEqual(EventKitSource.repeatRule([onTuesdays], start: date(2026, 12, 2, 12)), RepeatRule(unit: .week, weekdays: [3]))
+        // What Dayfold can't show stays custom, untouched.
+        XCTAssertEqual(EventKitSource.repeatRule([rule(.monthly, monthDays: [1, 15])]), .custom)
+        XCTAssertEqual(EventKitSource.repeatRule([rule(.monthly, days: [EKRecurrenceDayOfWeek(.friday, weekNumber: 5)])]), .custom)
+        XCTAssertEqual(EventKitSource.repeatRule([rule(.daily), rule(.weekly)]), .custom)
     }
 
     func testOlderSavedFilesWithoutRepeatFieldsStillLoad() throws {

@@ -12,8 +12,8 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Focus timer** – start a 25- or 50-minute session on a task. The countdown sits in the menu bar, and the time spent shows up in the weekly review.
 - **Tasks** – folders, tags, priorities, subtasks, due dates and time estimates. Task notes take bold, italics and lists, saved as Markdown so they also show in Reminders. Work a list from the keyboard: ↑ ↓ to move, Space to tick off, Esc to let go.
 - **Templates** – keep a set of tasks you make again and again (a packing list, a weekly reset) and add the whole set, steps included, in one go. Write one as a plain outline, or save an existing task or folder as one.
-- **Repeating tasks and events** – daily, weekdays, weekly, fortnightly, monthly or yearly. Change or delete one occurrence, or that one and all later ones.
-- **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week" or "Write the report tomorrow for 45 min". Or type just the name and set the date, time, repeat, priority and list with the buttons under the field before pressing Return.
+- **Repeating tasks and events** – daily, weekdays, weekly, fortnightly, monthly or yearly, or set up your own: every 3 days, Mon, Wed and Fri, or the last Friday of the month. Change or delete one occurrence, or that one and all later ones.
+- **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week", "Gym every mon and thu 7am" or "Write the report tomorrow for 45 min". Or type just the name and set the date, time, repeat, priority and list with the buttons under the field before pressing Return.
 - **Quick capture from any app** – a system-wide shortcut (⌃⌥K by default) opens a small floating field.
 - **Notes** – rich text or Markdown, both with a formatting bar, a Format menu and a Format item on right-click; voice notes transcribed on the Mac, and a one-way import from Apple Notes.
 - **Habits** – daily check-offs with streaks.
@@ -23,7 +23,7 @@ A daily planner for the Mac: calendar, tasks, notes and habits in one window, wi
 - **Print or PDF** – a day plan, a week plan or the weekly review on one sheet (⌘P).
 - **Touch** – on a Mac with a touch screen, small controls take a fingertip, a slide scrolls the calendar, and touch-and-hold picks an event up to move it.
 - **Review** – a week at a glance: tasks ticked off each day, time spent in events by calendar, focused time by task, habits kept, and what slipped.
-- **Reminders** – local notifications for events and tasks. With Apple Calendar and Reminders, a task with a time and a new event also carry an alert there, so your iPhone and Apple Watch alert you too.
+- **Reminders** – local notifications for events and tasks; a task with a time can alert at that time or up to a day before. With Apple Calendar and Reminders, a task with a time and a new event also carry an alert there, so your iPhone and Apple Watch alert you too.
 - **Assistant** – questions about your day answered by Apple's on-device model; it proposes changes and you approve them.
 - **Shortcuts and Siri** – "Add to Dayfold", "Add Note to Dayfold" and "Get Today from Dayfold" actions.
 - **Backup** – one folder with your notes as Markdown, voice recordings and the planner file; restore from it later.
@@ -43,7 +43,7 @@ Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar 
 
 ## Building it
 
-You need a Mac on macOS 26 or later and a recent Xcode (the project was made with Xcode 27.2).
+You need a Mac on macOS 26 or later and a recent Xcode (the project is built with Xcode 27.3).
 
 1. Clone the repository and open `Dayfold.xcodeproj`.
 2. Choose the **Dayfold** scheme and press Run.

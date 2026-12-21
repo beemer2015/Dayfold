@@ -35,14 +35,10 @@ struct EventEditor: View {
                     Toggle("All day", isOn: $draft.isAllDay)
                     DatePicker("Starts", selection: $draft.start, displayedComponents: components)
                     DatePicker("Ends", selection: $draft.end, in: draft.start..., displayedComponents: components)
-                    Picker("Repeat", selection: $draft.repeatRule) {
-                        Text("Never").tag(RepeatRule?.none)
-                        Divider()
-                        ForEach(RepeatRule.choices) { Text($0.label).tag(RepeatRule?.some($0)) }
-                        if draft.repeatRule == .custom || original.repeatRule == .custom {
-                            Text("Custom (set in Apple Calendar)").tag(RepeatRule?.some(.custom))
-                        }
-                    }
+                    RepeatPicker(
+                        rule: $draft.repeatRule, start: draft.start,
+                        customName: "Custom (set in Apple Calendar)", alsoOffer: original.repeatRule
+                    )
                     if isOccurrence {
                         Picker("Change", selection: ruleChanged ? .constant(EventScope.future) : $scope) {
                             ForEach(EventScope.allCases) { Text($0.label).tag($0) }
