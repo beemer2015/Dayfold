@@ -285,6 +285,25 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
             XCTAssertFalse(EventKitSource.dueNeedsWriting(existing: timed, due: existing, hasTime: true), "its time zone is left alone")
             XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: timed, due: existing.addingMinutes(30), hasTime: true))
         }
+        var floating = timed
+        floating.timeZone = nil
+        if let existing = Calendar.current.date(from: floating) {
+            XCTAssertTrue(EventKitSource.dueNeedsWriting(existing: floating, due: existing, hasTime: true), "a time with no zone gains one")
+        }
+    }
+
+    func testADueTimeCarriesItsTimeZoneButADueDayDoesNot() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "Asia/Kolkata")!
+        let due = calendar.date(from: DateComponents(year: 2027, month: 1, day: 4, hour: 9, minute: 30))!
+        let timed = EventKitSource.dueParts(due, hasTime: true, calendar: calendar)
+        XCTAssertEqual(timed.timeZone, calendar.timeZone)
+        XCTAssertEqual([timed.year, timed.month, timed.day, timed.hour, timed.minute], [2027, 1, 4, 9, 30])
+        XCTAssertEqual(Calendar.current.date(from: timed), due, "the same moment, wherever it is read")
+        let day = EventKitSource.dueParts(due, hasTime: false, calendar: calendar)
+        XCTAssertNil(day.timeZone)
+        XCTAssertNil(day.hour)
+        XCTAssertEqual([day.year, day.month, day.day], [2027, 1, 4])
     }
 
     // MARK: Setting details while adding

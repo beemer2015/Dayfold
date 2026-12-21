@@ -150,12 +150,7 @@ final class EventKitSource {
         // The due date is only written when it has changed, so a reminder made on the phone keeps its
         // own (its time zone, say) when all that changed here was its name.
         if Self.dueNeedsWriting(existing: item.dueDateComponents, due: task.due, hasTime: task.hasTime) {
-            if let due = task.due {
-                let parts: Set<Calendar.Component> = task.hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
-                item.dueDateComponents = Calendar.current.dateComponents(parts, from: due)
-            } else {
-                item.dueDateComponents = nil
-            }
+            item.dueDateComponents = task.due.map { Self.dueParts($0, hasTime: task.hasTime) }
         }
         if Self.priority(item.priority) != task.priority { item.priority = Self.ekPriority(task.priority) }
         if task.repeatRule != Self.repeatRule(item.recurrenceRules), task.repeatRule != .custom {
@@ -174,10 +169,26 @@ final class EventKitSource {
         return saved
     }
 
+    /// The due date written to a reminder.
+    ///
+    /// A due time carries the time zone it was set in, as Reminders' own do: without one the time
+    /// floats, and Reminders can't move the alert of a repeating reminder on to its next time. A
+    /// due day has no time zone, so it stays the same day wherever you are.
+    nonisolated static func dueParts(_ due: Date, hasTime: Bool, calendar: Calendar = .current) -> DateComponents {
+        let fields: Set<Calendar.Component> = hasTime ? [.year, .month, .day, .hour, .minute] : [.year, .month, .day]
+        var parts = calendar.dateComponents(fields, from: due)
+        if hasTime { parts.timeZone = calendar.timeZone }
+        return parts
+    }
+
     /// Whether a reminder's due date differs from the one a task now has.
+    ///
+    /// A due time with no time zone (one written by an older Dayfold) is written again, in place,
+    /// so it gains one.
     nonisolated static func dueNeedsWriting(existing: DateComponents?, due: Date?, hasTime: Bool) -> Bool {
         guard let existing else { return due != nil }
         guard let due, let current = Calendar.current.date(from: existing) else { return true }
+        if existing.hour != nil, existing.timeZone == nil { return true }
         return (existing.hour != nil) != hasTime || abs(current.timeIntervalSince(due)) >= 1
     }
 
