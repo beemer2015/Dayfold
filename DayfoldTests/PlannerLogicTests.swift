@@ -89,6 +89,27 @@ final class TaskLogicTests: XCTestCase {
         XCTAssertEqual(groups.map { $0.tasks.map(\.title) }, [["late"], ["now"], ["soon"], ["far"], ["someday"], ["finished"]])
     }
 
+    func testATaskKeepsItsTimeOnAnotherDay() {
+        let today = Date().startOfDay
+        func halfPastFive(_ day: Date) -> Date? { Calendar.current.date(bySettingHour: 17, minute: 30, second: 0, of: day) }
+        var task = PlannerTask(title: "t", due: halfPastFive(today), hasTime: true, folderID: "f", alertBefore: 15)
+        for days in [1, 7, 0, -1] {
+            let day = today.addingDays(days)
+            task.move(to: day)
+            XCTAssertEqual(task.due, halfPastFive(day))
+            XCTAssertTrue(task.hasTime)
+            XCTAssertEqual(task.alertDate, halfPastFive(day)?.addingMinutes(-15))
+        }
+
+        // Without a day there is no time either, and a task that has no time isn't given one.
+        task.move(to: nil)
+        XCTAssertNil(task.due)
+        XCTAssertFalse(task.hasTime)
+        task.move(to: today.addingDays(1).addingMinutes(600))
+        XCTAssertEqual(task.due, today.addingDays(1))
+        XCTAssertFalse(task.hasTime)
+    }
+
     func testSubtaskProgress() {
         var task = PlannerTask(title: "t", folderID: "f")
         XCTAssertNil(task.subtaskProgress)

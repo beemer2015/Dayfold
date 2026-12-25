@@ -672,11 +672,7 @@ final class PlannerStore {
     /// Moves a dragged item ("task:<id>" or "event:<id>") to another day, keeping its time of day.
     func move(payload: String, to day: Date) {
         if payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) {
-            if let due = task.due, task.hasTime {
-                task.due = due.movedToDay(day)
-            } else {
-                task.due = day.startOfDay
-            }
+            task.move(to: day)
             saveTask(task)
         } else if payload.hasPrefix("event:"), var event = event(String(payload.dropFirst(6))) {
             let length = event.end.timeIntervalSince(event.start)

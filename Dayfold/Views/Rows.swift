@@ -182,15 +182,7 @@ struct TaskRow: View {
 
     private func setDue(_ date: Date?) {
         var copy = task
-        copy.due = date
-        copy.hasTime = false
-        #if os(iOS)
-        // A task at 5 PM stays at 5 PM on its new day.
-        if let date, let due = task.due, task.hasTime {
-            copy.due = due.movedToDay(date)
-            copy.hasTime = true
-        }
-        #endif
+        copy.move(to: date)
         store.saveTask(copy)
     }
 }

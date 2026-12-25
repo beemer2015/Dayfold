@@ -64,6 +64,16 @@ struct PlannerTask: Identifiable, Codable, Hashable {
         return due.addingTimeInterval(Double(-(alertBefore ?? 0) * 60))
     }
 
+    /// Moves the task to another day. One at 5 PM stays at 5 PM; without a day it has no time either.
+    mutating func move(to day: Date?) {
+        if let day, let due, hasTime {
+            self.due = due.movedToDay(day)
+        } else {
+            due = day?.startOfDay
+            hasTime = false
+        }
+    }
+
     /// "At the time", "15 minutes before", "1 hour before", "1 day before".
     static func alertLabel(_ minutes: Int?) -> String {
         guard let minutes, minutes > 0 else { return "At the time" }
