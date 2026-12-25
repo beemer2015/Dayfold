@@ -1,5 +1,7 @@
-import AppKit
 import UserNotifications
+#if os(macOS)
+import AppKit
+#endif
 
 /// The real thing: UNUserNotificationCenter for alerts, NSDockTile for the badge. Create it exactly
 /// once, in `DayfoldApp.init`, and only for a normal launch (never `--demo`, never under XCTest).
@@ -19,6 +21,9 @@ final class LiveNotificationClient: NSObject, NotificationClient, UNUserNotifica
         case .authorized, .provisional: return .authorized
         case .denied: return .denied
         case .notDetermined: return .notDetermined
+        #if os(iOS)
+        case .ephemeral: return .authorized
+        #endif
         @unknown default: return .denied
         }
     }
@@ -63,8 +68,12 @@ final class LiveNotificationClient: NSObject, NotificationClient, UNUserNotifica
     }
 
     func setDockBadge(_ count: Int?) {
+        #if os(macOS)
         // NSDockTile needs no notification permission; UNUserNotificationCenter.setBadgeCount does.
         NSApplication.shared.dockTile.badgeLabel = count.flatMap { $0 > 0 ? "\($0)" : nil }
+        #else
+        center.setBadgeCount(count ?? 0) { _ in }
+        #endif
     }
 
     nonisolated static func request(for notification: PlannedNotification, calendar: Calendar = .current) -> UNNotificationRequest {

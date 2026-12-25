@@ -5,6 +5,7 @@ struct CalendarScreen: View {
     @Environment(AppState.self) private var app
 
     var body: some View {
+        @Bindable var app = app
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Text(title)
@@ -13,6 +14,14 @@ struct CalendarScreen: View {
                     .animation(.smooth(duration: 0.25), value: title)
                 Spacer()
                 // The view switcher and the earlier / Today / later buttons live in the toolbar (see RootView).
+                #if os(iOS)
+                // An iPad's toolbar is too short for the switcher.
+                Picker("View", selection: $app.calendarMode) {
+                    ForEach(CalendarMode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .fixedSize()
+                #endif
             }
             .padding(.horizontal, 20)
             .padding(.top, 14)
@@ -34,12 +43,14 @@ struct CalendarScreen: View {
                 .clipped()
                 .animation(.smooth(duration: 0.25), value: app.calendarMode)
 
+                #if os(macOS)
                 if app.showCalendarTasks {
                     Divider()
                     CalendarTaskTray()
                         .frame(width: 232)
                         .transition(.move(edge: .trailing).combined(with: .opacity))
                 }
+                #endif
             }
             .animation(.smooth(duration: 0.25), value: app.showCalendarTasks)
         }
@@ -289,8 +300,8 @@ private struct MonthCell: View {
         .padding(4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(cellFill)
-        .overlay(alignment: .trailing) { Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.5)).frame(width: 1) }
-        .overlay(alignment: .bottom) { Rectangle().fill(Color(nsColor: .separatorColor).opacity(0.5)).frame(height: 1) }
+        .overlay(alignment: .trailing) { Rectangle().fill(Color.hairline.opacity(0.5)).frame(width: 1) }
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.hairline.opacity(0.5)).frame(height: 1) }
         .clipped()
         .contentShape(Rectangle())
         .onTapGesture(count: 2) {

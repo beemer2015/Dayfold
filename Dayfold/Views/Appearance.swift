@@ -18,16 +18,22 @@ enum AccentChoice: String, CaseIterable, Identifiable {
     var color: Color {
         switch self {
         case .teal: Color("AccentColor")
-        case .blue: Color(nsColor: .systemBlue)
-        case .indigo: Color(nsColor: .systemIndigo)
-        case .purple: Color(nsColor: .systemPurple)
-        case .pink: Color(nsColor: .systemPink)
-        case .red: Color(nsColor: .systemRed)
-        case .orange: Color(nsColor: .systemOrange)
-        case .green: Color(nsColor: .systemGreen)
-        case .graphite: Color(nsColor: .systemGray)
+        case .blue: Self.system(.systemBlue)
+        case .indigo: Self.system(.systemIndigo)
+        case .purple: Self.system(.systemPurple)
+        case .pink: Self.system(.systemPink)
+        case .red: Self.system(.systemRed)
+        case .orange: Self.system(.systemOrange)
+        case .green: Self.system(.systemGreen)
+        case .graphite: Self.system(.systemGray)
         }
     }
+
+    #if os(macOS)
+    private static func system(_ color: NSColor) -> Color { Color(nsColor: color) }
+    #else
+    private static func system(_ color: UIColor) -> Color { Color(uiColor: color) }
+    #endif
 }
 
 extension Color {
@@ -55,8 +61,11 @@ private struct AccentTint: ViewModifier {
     func body(content: Content) -> some View {
         content
             .tint(AccentChoice(rawValue: choice)?.color ?? AccentChoice.standard.color)
-            // Views that read `Color.appAccent` directly are rebuilt when the choice changes.
+            #if os(macOS)
+            // Views that read `Color.appAccent` directly are rebuilt when the choice changes. (On an iPhone or
+            // iPad, where the choice is made in a sheet over them, `MobileRootView` does this.)
             .id(choice)
+            #endif
     }
 }
 

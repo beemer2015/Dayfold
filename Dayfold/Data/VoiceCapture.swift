@@ -21,7 +21,13 @@ protocol AudioCapturing: AnyObject {
 }
 
 struct CaptureError: LocalizedError {
-    var errorDescription: String? { "Recording couldn't start. Check that a microphone is connected and selected in System Settings › Sound." }
+    var errorDescription: String? {
+        #if os(macOS)
+        "Recording couldn't start. Check that a microphone is connected and selected in System Settings › Sound."
+        #else
+        "Recording couldn't start. A call or another app may be using the microphone."
+        #endif
+    }
 }
 
 @MainActor
@@ -46,16 +52,26 @@ final class MicrophoneCapture: AudioCapturing {
         }
     }
 
-    var hasInputDevice: Bool { AVCaptureDevice.default(for: .audio) != nil }
+    var hasInputDevice: Bool {
+        #if os(macOS)
+        AVCaptureDevice.default(for: .audio) != nil
+        #else
+        AVAudioSession.sharedInstance().isInputAvailable
+        #endif
+    }
 
     func requestPermission() async -> Bool {
         await AVAudioApplication.requestRecordPermission()
     }
 
     func start(writingTo url: URL) throws {
+        try AudioRoute.record()
         let recorder = try AVAudioRecorder(url: url, settings: Self.settings)
         recorder.isMeteringEnabled = true
-        guard recorder.record() else { throw CaptureError() }
+        guard recorder.record() else {
+            AudioRoute.release()
+            throw CaptureError()
+        }
         self.recorder = recorder
     }
 
@@ -72,6 +88,43 @@ final class MicrophoneCapture: AudioCapturing {
         let seconds = recorder.currentTime
         recorder.stop()
         self.recorder = nil
+        AudioRoute.release()
         return seconds
+    }
+}
+
+/// On an iPhone or iPad an app says what it wants to do with sound before doing it, and hands the
+/// speaker and microphone back afterwards so that music can carry on. A Mac has no such step.
+@MainActor
+enum AudioRoute {
+    #if os(iOS)
+    /// Giving the route back can take a moment, so that is done off the main thread. One queue for all of it
+    /// keeps the order: a recording started right after playback isn't cut off by the playback's end.
+    private static let queue = DispatchQueue(label: "local.dayfold.audio-route")
+    #endif
+
+    static func record() throws {
+        #if os(iOS)
+        try queue.sync {
+            try AVAudioSession.sharedInstance().setCategory(.record, mode: .default, options: .allowBluetoothHFP)
+            try AVAudioSession.sharedInstance().setActive(true)
+        }
+        #endif
+    }
+
+    /// Playback is heard even with the iPhone's ringer switched off, as in any player.
+    static func play() {
+        #if os(iOS)
+        queue.sync {
+            try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio)
+            try? AVAudioSession.sharedInstance().setActive(true)
+        }
+        #endif
+    }
+
+    static func release() {
+        #if os(iOS)
+        queue.async { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+        #endif
     }
 }

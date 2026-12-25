@@ -1,4 +1,3 @@
-import AppKit
 import EventKit
 import Foundation
 import Observation
@@ -53,6 +52,8 @@ struct Toast: Identifiable, Equatable {
     var message: String
     var symbol: String
     var canUndo: Bool
+    /// What its button says, for the few that offer something other than undoing.
+    var action = "Undo"
 }
 
 @MainActor
@@ -131,19 +132,18 @@ final class PlannerStore {
         errorMessage = loadProblem
 
         if fileURL != nil {
-            let token = NotificationCenter.default.addObserver(
-                forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.flush() }
+            for name in AppLifecycle.mayEnd {
+                observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.flush() }
+                })
             }
-            observers.append(token)
         }
 
         if mode == .apple {
             if apple.hasAccess {
                 startAppleSync()
             } else {
-                errorMessage = "Dayfold can no longer read Apple Calendar and Reminders, so it's showing the plans stored on this Mac. You can reconnect in Settings."
+                errorMessage = "Dayfold can no longer read Apple Calendar and Reminders, so it's showing the plans stored on \(DeviceText.this). You can reconnect in Settings."
             }
         }
     }
@@ -166,7 +166,7 @@ final class PlannerStore {
         defer { isConnecting = false }
         let wasShowingLocal = !isApple
         guard await apple.requestAccess() else {
-            errorMessage = "Dayfold wasn't given access. You can allow it in System Settings › Privacy & Security, under Calendars and Reminders."
+            errorMessage = "Dayfold wasn't given access. You can allow it in \(DeviceText.settingsApp) › Privacy & Security, under Calendars and Reminders."
             return false
         }
         if wasShowingLocal { syncStash() }
@@ -224,7 +224,7 @@ final class PlannerStore {
             // Coming back to Dayfold reads everything again, so nothing changed on the phone in the
             // meantime is missed, and asks accounts that do not push (Google, Exchange) for news.
             let active = NotificationCenter.default.addObserver(
-                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                forName: AppLifecycle.didBecomeActive, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self, self.isApple else { return }
@@ -359,6 +359,12 @@ final class PlannerStore {
     func announce(_ message: String, symbol: String, undo: (() -> Void)? = nil) {
         undoAction = undo
         toast = Toast(message: message, symbol: symbol, canUndo: undo != nil)
+    }
+
+    /// A message whose button does something else than undo, such as opening what was made.
+    func announce(_ message: String, symbol: String, action: String, perform: @escaping () -> Void) {
+        undoAction = perform
+        toast = Toast(message: message, symbol: symbol, canUndo: true, action: action)
     }
 
     func undoLast() {
@@ -797,6 +803,7 @@ final class PlannerStore {
         }
     }
 
+    #if os(macOS)
     /// Copies one note in from Apple Notes. Returns nil if that note was imported before.
     @discardableResult
     func importAppleNote(_ summary: AppleNoteSummary, html: String) -> Note? {
@@ -812,6 +819,7 @@ final class PlannerStore {
         persist()
         return note
     }
+    #endif
 
     /// Identifiers of the Apple Notes that have already been copied in.
     var importedAppleNoteIDs: Set<String> { Set(notes.compactMap(\.importedFrom)) }

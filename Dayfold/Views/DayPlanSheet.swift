@@ -7,6 +7,10 @@ struct DayPlanSheet: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("planStartHour") private var startHour = 9
     @AppStorage("planEndHour") private var endHour = 18
+    @Environment(\.isPhoneLayout) private var isPhone
+    @Environment(\.dynamicTypeSize) private var textSize
+    /// Text too large for a line to hold a time, a title and an estimate side by side.
+    private var isLargeText: Bool { textSize.isAccessibilitySize || (isPhone && textSize > .large) }
     @State private var planTomorrow: Bool
     /// The tasks being planned. Set when the sheet opens, and again when the day changes.
     @State private var chosen: Set<String> = []
@@ -78,7 +82,7 @@ struct DayPlanSheet: View {
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
         }
-        .frame(width: 520, height: 600)
+        .sheetSize(width: 520, height: 600)
         .onAppear { if !hasChosen { chooseDefaults() } }
         .onChange(of: planTomorrow) { chooseDefaults() }
     }
@@ -93,13 +97,16 @@ struct DayPlanSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
+            // Large text goes on lines of its own, here and below.
+            let layout = isLargeText
+                ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+            layout {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Plan My Day").font(.title2.weight(.bold))
                     Text(day.formatted(.dateTime.weekday(.wide).day().month(.wide)))
                         .foregroundStyle(.secondary)
                 }
-                Spacer()
+                if !isLargeText { Spacer() }
                 Picker("Day", selection: $planTomorrow) {
                     Text("Today").tag(false)
                     Text("Tomorrow").tag(true)
@@ -109,13 +116,16 @@ struct DayPlanSheet: View {
                 .fixedSize()
             }
             HStack(spacing: 6) {
-                Text("Fit tasks between")
+                Text(isPhone ? "Between" : "Fit tasks between").lineLimit(1)
                 hourPicker($startHour, range: 5...max(5, endHour - 1))
                 Text("and")
                 hourPicker($endHour, range: min(23, startHour + 1)...23)
             }
             .font(.callout)
             .foregroundStyle(.secondary)
+            #if os(iOS)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            #endif
         }
     }
 
@@ -134,24 +144,44 @@ struct DayPlanSheet: View {
         return DayText.time(date)
     }
 
+    @ViewBuilder
     private func footer(_ plan: DayPlanner.Plan) -> some View {
-        HStack {
-            let minutes = plan.placements.reduce(0) { $0 + $1.minutes }
-            Text(plan.placements.isEmpty ? "Nothing to schedule" : "\(DayText.duration(minutes: minutes)) of tasks")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .contentTransition(.numericText())
-            Spacer()
-            Button("Cancel", role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-            Button(plan.placements.count == 1 ? "Schedule 1 Task" : "Schedule \(plan.placements.count) Tasks") {
-                store.apply(plan)
-                dismiss()
+        if isLargeText {
+            VStack(alignment: .leading) {
+                total(plan)
+                HStack { buttons(plan) }
             }
-            .buttonStyle(.borderedProminent)
-            .keyboardShortcut(.defaultAction)
-            .disabled(plan.placements.isEmpty)
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+        } else {
+            HStack {
+                total(plan)
+                buttons(plan)
+            }
         }
+    }
+
+    private func total(_ plan: DayPlanner.Plan) -> some View {
+        let minutes = plan.placements.reduce(0) { $0 + $1.minutes }
+        return Text(plan.placements.isEmpty ? "Nothing to schedule" : "\(DayText.duration(minutes: minutes)) of tasks")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .contentTransition(.numericText())
+    }
+
+    @ViewBuilder
+    private func buttons(_ plan: DayPlanner.Plan) -> some View {
+        Spacer()
+        Button("Cancel", role: .cancel) { dismiss() }
+            .keyboardShortcut(.cancelAction)
+            .fixedSize()
+        Button(plan.placements.count == 1 ? "Schedule 1 Task" : "Schedule \(plan.placements.count) Tasks") {
+            store.apply(plan)
+            dismiss()
+        }
+        .buttonStyle(.borderedProminent)
+        .keyboardShortcut(.defaultAction)
+        .fixedSize()
+        .disabled(plan.placements.isEmpty)
     }
 
     // MARK: Preview
@@ -166,32 +196,8 @@ struct DayPlanSheet: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(lines) { line in
-                    HStack(spacing: 10) {
-                        Text(DayText.time(line.start))
-                            .font(.callout.weight(.medium))
-                            .monospacedDigit()
-                            .foregroundStyle(line.task == nil ? .secondary : .primary)
-                            .frame(width: 72, alignment: .trailing)
-                        RoundedRectangle(cornerRadius: 2).fill(line.color).frame(width: 4, height: 30)
-                        VStack(alignment: .leading, spacing: 0) {
-                            Text(line.title.isEmpty ? "Untitled" : line.title).lineLimit(1)
-                            Text("until \(DayText.time(line.end))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 6)
-                        if let task = line.task {
-                            estimateMenu(task)
-                            Button {
-                                chosen.remove(task.id)
-                            } label: {
-                                Image(systemName: "minus.circle").foregroundStyle(.secondary).touchTarget(7)
-                            }
-                            .buttonStyle(.plain)
-                            .help("Leave this task out of the plan")
-                        } else {
-                            Text("On your calendar").font(.caption).foregroundStyle(.tertiary)
-                        }
+                    Group {
+                        if isLargeText { largeRow(line) } else { row(line) }
                     }
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
@@ -202,6 +208,60 @@ struct DayPlanSheet: View {
                 }
             }
         }
+    }
+
+    private func row(_ line: Line) -> some View {
+        HStack(spacing: 10) {
+            Text(DayText.time(line.start))
+                .font(.callout.weight(.medium))
+                .monospacedDigit()
+                .foregroundStyle(line.task == nil ? .secondary : .primary)
+                .timeColumn(width: 72, touchWidth: 80)
+            RoundedRectangle(cornerRadius: 2).fill(line.color).frame(width: 4, height: 30)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(line.title.isEmpty ? "Untitled" : line.title).lineLimit(1)
+                HStack(spacing: 8) {
+                    Text("until \(DayText.time(line.end))")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if isPhone, let task = line.task { estimateMenu(task) }
+                }
+            }
+            Spacer(minLength: 6)
+            if let task = line.task {
+                if !isPhone { estimateMenu(task) }
+                leaveOutButton(task)
+            } else if !isPhone {
+                Text("On your calendar").font(.caption).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    /// The same for large text: the time above the title, so both have the width of the sheet.
+    private func largeRow(_ line: Line) -> some View {
+        HStack(spacing: 10) {
+            RoundedRectangle(cornerRadius: 2).fill(line.color).frame(width: 4)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(DayText.time(line.start)) – \(DayText.time(line.end))")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Text(line.title.isEmpty ? "Untitled" : line.title)
+                if let task = line.task { estimateMenu(task) }
+            }
+            Spacer(minLength: 6)
+            if let task = line.task { leaveOutButton(task) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func leaveOutButton(_ task: PlannerTask) -> some View {
+        Button {
+            chosen.remove(task.id)
+        } label: {
+            Image(systemName: "minus.circle").foregroundStyle(.secondary).touchTarget(7)
+        }
+        .buttonStyle(.plain)
+        .help("Leave this task out of the plan")
     }
 
     /// The day in order: what is already on the calendar, with the planned tasks slotted between.
@@ -264,18 +324,29 @@ struct DayPlanSheet: View {
     }
 
     private func taskLine(_ task: PlannerTask, symbol: String, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let duration = DayText.duration(minutes: task.estimate ?? PlannerTask.defaultMinutes)
+        return Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: symbol).foregroundStyle(tint)
-                Text(task.title).lineLimit(1)
-                Spacer(minLength: 6)
-                if let label = DayText.due(task) {
-                    Text(label).font(.caption).foregroundStyle(.secondary)
+                if isLargeText {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(task.title)
+                        Text([DayText.due(task), duration].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                } else {
+                    Text(task.title).lineLimit(1)
+                    Spacer(minLength: 6)
+                    if let label = DayText.due(task) {
+                        Text(label).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Text(duration)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(width: 70, alignment: .trailing)
                 }
-                Text(DayText.duration(minutes: task.estimate ?? PlannerTask.defaultMinutes))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(width: 70, alignment: .trailing)
             }
             .padding(.vertical, 5)
             .padding(.horizontal, 8)

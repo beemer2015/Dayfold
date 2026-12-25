@@ -566,7 +566,7 @@ final class AssistantStateTests: XCTestCase {
         XCTAssertEqual(AssistantFailure(LanguageModelSession.GenerationError.guardrailViolation(context)), .blocked)
         XCTAssertEqual(AssistantFailure(LanguageModelSession.GenerationError.rateLimited(context)), .busy)
         XCTAssertEqual(AssistantFailure(LanguageModelSession.GenerationError.assetsUnavailable(context)), .modelUnavailable)
-        if #available(macOS 27.0, *) {
+        if #available(macOS 27.0, iOS 27.0, *) {
             XCTAssertEqual(AssistantFailure(LanguageModelError.contextSizeExceeded(.init(contextSize: 8_192, tokenCount: 9_000, debugDescription: "test"))), .contextFull)
             XCTAssertEqual(AssistantFailure(LanguageModelError.guardrailViolation(.init(debugDescription: "test"))), .blocked)
             XCTAssertEqual(AssistantFailure(LanguageModelSession.Error.concurrentRequests), .busy)

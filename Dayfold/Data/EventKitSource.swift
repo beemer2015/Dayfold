@@ -1,4 +1,4 @@
-import AppKit
+import CoreGraphics
 import EventKit
 
 /// Reads and writes Apple Calendar events and Apple Reminders through EventKit.
@@ -394,8 +394,10 @@ final class EventKitSource {
     }
 
     nonisolated static func hex(_ color: CGColor?) -> String {
-        guard let color, let rgb = NSColor(cgColor: color)?.usingColorSpace(.sRGB) else { return "#8D8D8D" }
-        return String(format: "#%02X%02X%02X", Int(round(rgb.redComponent * 255)), Int(round(rgb.greenComponent * 255)), Int(round(rgb.blueComponent * 255)))
+        guard let color, let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let rgb = color.converted(to: space, intent: .defaultIntent, options: nil)?.components, rgb.count >= 3 else { return "#8D8D8D" }
+        let parts = rgb.prefix(3).map { Int(round(min(1, max(0, $0)) * 255)) }
+        return String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
     }
 
     nonisolated static func cgColor(hex: String) -> CGColor {

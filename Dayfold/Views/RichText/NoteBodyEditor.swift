@@ -9,6 +9,11 @@ struct NoteBodyEditor: View {
     @Binding var draft: Note
     @Binding var format: NoteFormat
     var controller: RichEditorController
+    #if os(iOS)
+    /// Told when the note's text starts and stops being typed in.
+    @Binding var isWriting: Bool
+    @Environment(\.verticalSizeClass) private var height
+    #endif
 
     /// What the rich editor shows: the note's rich content, or its Markdown converted for viewing.
     @State private var richText: RichDocument?
@@ -21,23 +26,41 @@ struct NoteBodyEditor: View {
     @FocusState private var isMarkdownFocused: Bool
     /// Who this editor is to the Format menu.
     @State private var formatOwner = UUID()
+    @Environment(\.isPhoneLayout) private var isPhone
 
+    #if os(macOS)
     init(draft: Binding<Note>, format: Binding<NoteFormat>, controller: RichEditorController) {
         _draft = draft
         _format = format
         self.controller = controller
         _isPreview = State(initialValue: !draft.wrappedValue.body.isEmpty)
     }
+    #else
+    init(draft: Binding<Note>, format: Binding<NoteFormat>, controller: RichEditorController, isWriting: Binding<Bool>) {
+        _draft = draft
+        _format = format
+        self.controller = controller
+        _isWriting = isWriting
+        _isPreview = State(initialValue: !draft.wrappedValue.body.isEmpty)
+    }
+    #endif
 
     /// The note is written in the other format, so this view only shows it.
     private var isForeign: Bool { (draft.format ?? format) != format }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            toolRow
-                .padding(.horizontal, 24)
-                .padding(.bottom, 10)
-            Divider()
+            if showsToolRow {
+                toolRow
+                    .padding(.horizontal, isPhone ? 20 : 24)
+                    .padding(.bottom, 10)
+                if isForeign, isPhone {
+                    foreignHint
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 10)
+                }
+            }
+            if !isTextOnly { Divider() }
             switch format {
             case .rich:
                 RichTextEditor(
@@ -49,7 +72,7 @@ struct NoteBodyEditor: View {
                     if richText?.isBlank ?? true {
                         Text("Start writing…")
                             .foregroundStyle(.tertiary)
-                            .padding(.leading, 24)
+                            .padding(.leading, isPhone ? 20 : 24)
                             .padding(.top, 16)
                             .allowsHitTesting(false)
                     }
@@ -87,7 +110,14 @@ struct NoteBodyEditor: View {
                 }
             }
         }
+        #if os(macOS)
         .background(WindowReader { window in NoteFormatTarget.shared.setWindow(window, owner: formatOwner) })
+        #else
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if isPhone, isTyping { keyboardBar }
+        }
+        .onChange(of: isTyping) { _, isTyping in isWriting = isTyping }
+        #endif
         .onChange(of: formatState, initial: true) { _, state in publishFormatting(state) }
         .onDisappear { NoteFormatTarget.shared.withdraw(owner: formatOwner) }
         .onAppear {
@@ -107,6 +137,46 @@ struct NoteBodyEditor: View {
             if format == .rich, newBody != richBody { loadRich() }
         }
     }
+
+    #if os(macOS)
+    private var isTextOnly: Bool { false }
+    private var showsToolRow: Bool { true }
+    #else
+    /// Being typed in on a phone that lies on its side, with room for the keyboard and a few lines.
+    private var isTextOnly: Bool { isPhone && isTyping && height == .compact }
+
+    /// A phone's rich note needs no row of its own: its formatting bar comes up with the keyboard.
+    private var showsToolRow: Bool { !isTextOnly && (!isPhone || format == .markdown || isForeign) }
+
+    private var isTyping: Bool { format == .rich ? controller.isEditing : isMarkdownFocused }
+
+    /// The formatting bar above a phone's keyboard, and a button that puts the keyboard away.
+    private var keyboardBar: some View {
+        HStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                Group {
+                    if format == .rich {
+                        FormattingBar(marks: controller.marks, kind: controller.kind, perform: controller.perform)
+                    } else {
+                        let state = markdownState
+                        FormattingBar(marks: state.marks, kind: state.kind, perform: performMarkdown)
+                    }
+                }
+                .padding(.horizontal, 12)
+            }
+            .scrollIndicators(.never)
+            Divider().frame(height: 22)
+            Button("Hide Keyboard", systemImage: "keyboard.chevron.compact.down") {
+                if format == .rich { controller.endEditing() } else { isMarkdownFocused = false }
+            }
+            .labelStyle(.iconOnly)
+            .frame(width: 52, height: 44)
+        }
+        .glassEffect(.regular, in: Capsule())
+        .padding(.horizontal, 10)
+        .padding(.bottom, 8)
+    }
+    #endif
 
     private func loadRich() {
         richText = draft.usableRich ?? RichDocument(markdown: draft.body)
@@ -201,7 +271,7 @@ struct NoteBodyEditor: View {
                 if isForeign {
                     convertButton("Convert to Rich Text", help: "Rewrites this note as rich text, exactly as it is shown here. Lines of one paragraph are joined, and nested lists, tables and pictures are simplified. This cannot be undone.")
                 } else {
-                    FormattingBar(marks: controller.marks, kind: controller.kind, perform: controller.perform)
+                    formattingBar(marks: controller.marks, kind: controller.kind, perform: controller.perform)
                 }
             case .markdown:
                 Picker("Mode", selection: $isPreview) {
@@ -214,24 +284,45 @@ struct NoteBodyEditor: View {
                 .controlSize(.small)
                 if isForeign {
                     convertButton("Convert to Markdown", help: "Rewrites this note as Markdown. Blank lines between paragraphs are not kept.")
-                } else {
+                } else if !isPhone {
                     // The same buttons as rich text: they add the Markdown marks (**bold**, - item).
                     let state = markdownState
-                    FormattingBar(marks: state.marks, kind: state.kind, perform: performMarkdown)
+                    formattingBar(marks: state.marks, kind: state.kind, perform: performMarkdown)
                 }
             }
             Spacer(minLength: 0)
-            if isForeign {
-                let hint = format == .rich ? "Written in Markdown" : "Written in rich text"
-                Text(hint)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+            // A phone has no room for it here; it goes below.
+            if isForeign, !isPhone {
+                foreignHint
                     .lineLimit(1)
                     .layoutPriority(-1)
-                    .help(hint)
             }
         }
+        #if os(macOS)
         .frame(height: 26)
+        #else
+        .frame(minHeight: 36)
+        #endif
+    }
+
+    private var foreignHint: some View {
+        let hint = format == .rich ? "Written in Markdown" : "Written in rich text"
+        return Text(hint)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .help(hint)
+    }
+
+    private func formattingBar(marks: RichMarks, kind: RichBlock.Kind, perform: @escaping (NoteFormatAction) -> Void) -> some View {
+        let bar = FormattingBar(marks: marks, kind: kind, perform: perform)
+        #if os(macOS)
+        return bar
+        #else
+        // An iPad can have less room for a note than the bar needs.
+        return ScrollView(.horizontal) { bar }
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        #endif
     }
 
     private func convertButton(_ title: String, help: String) -> some View {
@@ -239,152 +330,5 @@ struct NoteBodyEditor: View {
             .controlSize(.small)
             .fixedSize()
             .help(help)
-    }
-}
-
-/// What the app's Format menu formats: the note open in the planner, while it can be typed in and its
-/// window is the one in front. The open note editor publishes itself here and withdraws when it goes.
-@MainActor
-@Observable
-final class NoteFormatTarget {
-    static let shared = NoteFormatTarget()
-
-    private(set) var marks: RichMarks = []
-    private(set) var kind: RichBlock.Kind = .paragraph
-    private(set) var isAvailable = false
-
-    @ObservationIgnored private var perform: ((NoteFormatAction) -> Void)?
-    @ObservationIgnored private var owner: UUID?
-    @ObservationIgnored private var canFormat = false
-    @ObservationIgnored private weak var window: NSWindow?
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
-
-    private init() {
-        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshAvailability() }
-            })
-        }
-    }
-
-    func publish(owner: UUID, canFormat: Bool, marks: RichMarks, kind: RichBlock.Kind, perform: @escaping (NoteFormatAction) -> Void) {
-        self.owner = owner
-        self.canFormat = canFormat
-        self.perform = perform
-        if self.marks != marks { self.marks = marks }
-        if self.kind != kind { self.kind = kind }
-        refreshAvailability()
-    }
-
-    func setWindow(_ window: NSWindow?, owner: UUID) {
-        guard self.owner == owner else { return }
-        self.window = window
-        refreshAvailability()
-    }
-
-    func withdraw(owner: UUID) {
-        guard self.owner == owner else { return }
-        self.owner = nil
-        perform = nil
-        canFormat = false
-        window = nil
-        refreshAvailability()
-    }
-
-    func run(_ action: NoteFormatAction) {
-        guard isAvailable else { return }
-        perform?(action)
-    }
-
-    #if DEBUG
-    var debugState: String {
-        "available \(isAvailable), canFormat \(canFormat), perform \(perform != nil), window \(window.map { "\($0.windowNumber) key \($0.isKeyWindow)" } ?? "none"), key \(NSApp.keyWindow?.windowNumber ?? -1)"
-    }
-    #endif
-
-    private func refreshAvailability() {
-        let available = canFormat && perform != nil && (window?.isKeyWindow ?? false)
-        if isAvailable != available { isAvailable = available }
-    }
-}
-
-/// Tells the Format menu which window the note editor is in.
-struct WindowReader: NSViewRepresentable {
-    var onChange: (NSWindow?) -> Void
-
-    func makeNSView(context: Context) -> ReaderView {
-        let view = ReaderView()
-        view.onChange = onChange
-        return view
-    }
-
-    func updateNSView(_ view: ReaderView, context: Context) { view.onChange = onChange }
-
-    final class ReaderView: NSView {
-        var onChange: ((NSWindow?) -> Void)?
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            onChange?(window)
-        }
-    }
-}
-
-/// The Format menu in the menu bar. Everything is greyed out unless a note is open to type in.
-struct FormatCommands: View {
-    private var target = NoteFormatTarget.shared
-
-    var body: some View {
-        Group {
-            mark("Bold", .bold, "b")
-            mark("Italic", .italic, "i")
-            mark("Underline", .underline, "u")
-            mark("Strikethrough", .strikethrough, "x", shift: true)
-            mark("Highlight", .highlight, "h", shift: true)
-            mark("Monospaced", .code)
-            Divider()
-            style("Title", .heading1)
-            style("Heading", .heading2)
-            style("Subheading", .heading3)
-            style("Body", .paragraph)
-            Divider()
-            style("Bulleted List", .bullet, "7")
-            style("Numbered List", .numbered, "9")
-            style("Checklist", .todo, "l")
-            Button("Tick Checklist Item") { target.run(.toggleCheck) }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
-            style("Quote", .quote)
-        }
-        .disabled(!target.isAvailable)
-    }
-
-    @ViewBuilder
-    private func mark(_ title: String, _ mark: RichMarks, _ key: KeyEquivalent? = nil, shift: Bool = false) -> some View {
-        let toggle = Toggle(title, isOn: Binding(
-            get: { target.isAvailable && target.marks.contains(mark) },
-            set: { _ in target.run(.mark(mark)) }
-        ))
-        if let key {
-            toggle.keyboardShortcut(key, modifiers: shift ? [.command, .shift] : .command)
-        } else {
-            toggle
-        }
-    }
-
-    @ViewBuilder
-    private func style(_ title: String, _ kind: RichBlock.Kind, _ key: KeyEquivalent? = nil) -> some View {
-        let isOn = target.isAvailable && (target.kind == kind || (kind == .todo && target.kind == .done))
-        let toggle = Toggle(title, isOn: Binding(
-            get: { isOn },
-            set: { _ in
-                // A paragraph style is chosen, not switched off; a list chosen again ends the list.
-                let isStyle = [.paragraph, .heading1, .heading2, .heading3].contains(kind)
-                if !(isStyle && isOn) { target.run(.kind(kind)) }
-            }
-        ))
-        if let key {
-            toggle.keyboardShortcut(key, modifiers: [.command, .shift])
-        } else {
-            toggle
-        }
     }
 }

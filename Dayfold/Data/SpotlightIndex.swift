@@ -175,6 +175,9 @@ final class SpotlightIndex {
         attributes.contentDescription = entry.detail
         if !entry.text.isEmpty { attributes.textContent = entry.text }
         attributes.keywords = entry.keywords + ["Dayfold", entry.kind.rawValue]
+        #if os(macOS)
+        // An iPhone prints these under the details, which already say when: the time would be there twice,
+        // and something without a time would be given midnight.
         switch entry.kind {
         case .task: attributes.dueDate = entry.start
         case .event:
@@ -182,6 +185,7 @@ final class SpotlightIndex {
             attributes.endDate = entry.end
         case .note: break
         }
+        #endif
         return CSSearchableItem(uniqueIdentifier: entry.identifier, domainIdentifier: entry.domain, attributeSet: attributes)
     }
 }

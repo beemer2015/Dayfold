@@ -42,6 +42,7 @@ struct TemplateMenu: View {
     }
 }
 
+#if os(macOS)
 /// Where templates are written, changed and used.
 struct TemplatesSheet: View {
     @Environment(PlannerStore.self) private var store
@@ -163,7 +164,7 @@ struct TemplatesSheet: View {
                     .font(.body)
                     .scrollContentBackground(.hidden)
                     .padding(8)
-                    .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.textSurface, in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.primary.opacity(0.1)))
                     .overlay(alignment: .topLeading) {
                         if outline.isEmpty {
@@ -286,3 +287,4 @@ struct TemplatesSheet: View {
         app.selection = .folder(folderID)
     }
 }
+#endif

@@ -174,6 +174,7 @@ final class WeekAndKeyboardTests: XCTestCase {
         XCTAssertFalse(snapshot.setDone(true, taskID: "missing"))
     }
 
+    #if os(macOS) // The widgets are only on the Mac so far.
     func testWidgetRequestsAreAppliedOnceAndIgnoreMissingTasks() throws {
         let store = makeStore()
         let task = try XCTUnwrap(store.saveTask(PlannerTask(title: "Reply to landlord", due: Date().startOfDay, folderID: store.defaultFolderID)))
@@ -185,4 +186,5 @@ final class WeekAndKeyboardTests: XCTestCase {
         XCTAssertEqual(store.task(task.id)?.isDone, true)
         XCTAssertNil(store.toast)
     }
+    #endif
 }

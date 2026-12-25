@@ -43,7 +43,7 @@ enum AssistantFailure: Equatable {
     /// macOS 27 throws `LanguageModelError`; macOS 26 throws the older `LanguageModelSession.GenerationError`.
     /// An oversized tool result was seen to throw a non-public type, hence `.other` as the catch-all.
     init(_ error: any Error) {
-        if #available(macOS 27.0, *) {
+        if #available(macOS 27.0, iOS 27.0, *) {
             if let error = error as? LanguageModelError {
                 switch error {
                 case .contextSizeExceeded: self = .contextFull
@@ -205,7 +205,7 @@ final class AssistantController {
         }
 
         turns += 1
-        if #available(macOS 26.4, *) {
+        if #available(macOS 26.4, iOS 26.4, *) {
             transcriptTokens = try? await SystemLanguageModel.default.tokenCount(for: session.transcript)
         }
         update(replyID) { message in

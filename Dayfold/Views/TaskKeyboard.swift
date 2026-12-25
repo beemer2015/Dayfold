@@ -1,5 +1,7 @@
-import AppKit
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// Which task the arrow keys move to.
 enum TaskKeys {
@@ -25,6 +27,7 @@ struct TaskOrderKey: PreferenceKey {
     }
 }
 
+#if os(macOS)
 /// Lets the task lists be worked from the keyboard: ↑ and ↓ move between tasks, Space ticks the
 /// selected one off, Esc lets go of it, and → steps from the sidebar into the list.
 ///
@@ -85,6 +88,7 @@ final class TaskKeyboard {
         }
     }
 }
+#endif
 
 /// Keeps the task chosen with the arrow keys in view.
 private struct FollowsSelectedTask: ViewModifier {

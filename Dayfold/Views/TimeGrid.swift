@@ -6,15 +6,23 @@ struct TimeGrid: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
     let days: [Date]
+    /// Off where the days are already named above the grid, as they are on a phone.
+    var showsHeader = true
 
     private let hourHeight: CGFloat = 54
     private let gutter: CGFloat = 56
+    #if os(macOS)
+    private let narrowestDay: CGFloat = 80
+    #else
+    /// A week has to fit an iPad held upright with the sidebar open.
+    private let narrowestDay: CGFloat = 44
+    #endif
 
     var body: some View {
         GeometryReader { geometry in
-            let columnWidth = max(80, (geometry.size.width - gutter) / CGFloat(max(1, days.count)))
+            let columnWidth = max(narrowestDay, (geometry.size.width - gutter) / CGFloat(max(1, days.count)))
             VStack(spacing: 0) {
-                header(columnWidth: columnWidth)
+                if showsHeader { header(columnWidth: columnWidth) }
                 allDayRow(columnWidth: columnWidth)
                 Divider()
                 ScrollViewReader { proxy in
@@ -32,6 +40,10 @@ struct TimeGrid: View {
                 }
             }
         }
+        #if os(iOS)
+        // An hour is always as tall, so text in it can only grow so far.
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
+        #endif
     }
 
     private var hasToday: Bool { days.contains(where: \.isToday) }
@@ -55,6 +67,9 @@ struct TimeGrid: View {
                         .foregroundStyle(day.isToday ? Color.white : Color.primary)
                         .frame(minWidth: 28, minHeight: 28)
                         .background(day.isToday ? Color.appAccent : Color.clear, in: Circle())
+                        #if os(iOS)
+                        .dynamicTypeSize(...DynamicTypeSize.large)
+                        #endif
                 }
                 .frame(width: columnWidth)
                 .modifier(DayDrop(day: day))
@@ -104,7 +119,7 @@ struct TimeGrid: View {
             }
             .overlay(alignment: .topTrailing) {
                 if let nowMinutes {
-                    Text(DayText.time(timeline.date))
+                    Text(nowLabel(timeline.date))
                         .font(.caption2.weight(.semibold))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -117,6 +132,15 @@ struct TimeGrid: View {
                 }
             }
         }
+    }
+
+    private func nowLabel(_ date: Date) -> String {
+        #if os(iOS)
+        // The hours beside it say AM or PM. With that, "12:40 PM" would run off the edge of the screen.
+        date.formatted(.dateTime.hour(.defaultDigits(amPM: .omitted)).minute())
+        #else
+        DayText.time(date)
+        #endif
     }
 
     private func label(for hour: Int) -> String {
@@ -291,7 +315,12 @@ private struct DayColumn: View {
 
             Color.clear
                 .contentShape(Rectangle())
+                #if os(iOS)
+                // A stray tap while scrolling must not start an event, so a finger has to rest first.
+                .gesture(HoldGesture { createEvent(atY: $0.y) })
+                #else
                 .gesture(SpatialTapGesture().onEnded { tap in createEvent(atY: tap.location.y) })
+                #endif
 
             ForEach(placed) { span in
                 if let event = events.first(where: { $0.id == span.id }) {
@@ -433,9 +462,11 @@ private struct EventBlock: View {
                 Color.clear
                     .frame(height: min(12, max(7, shownHeight / 3)))
                     .contentShape(Rectangle())
+                    #if os(macOS)
                     .onHover { inside in
                         if inside { NSCursor.resizeUpDown.push() } else { NSCursor.pop() }
                     }
+                    #endif
                     .pointerOrHeldTouchDrag(minimumDistance: 2) { moved in
                         resize = moved.height
                     } onEnded: { _ in
@@ -504,7 +535,7 @@ private struct TaskBlock: View {
         .padding(.vertical, isTall ? 4 : 0)
         .frame(width: max(10, width), height: height, alignment: isTall ? .topLeading : .leading)
         .background {
-            RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 6).fill(Color.cardSurface)
             RoundedRectangle(cornerRadius: 6).fill(color.opacity(task.estimate == nil ? 0 : 0.1))
         }
         .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(color.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [3, 2])))

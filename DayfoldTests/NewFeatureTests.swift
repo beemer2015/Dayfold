@@ -69,6 +69,7 @@ final class NewFeatureTests: XCTestCase {
 
     // MARK: Apple Notes import
 
+    #if os(macOS) // Only the Mac can read Apple Notes.
     func testImportingAnAppleNoteCreatesARichNoteOnce() throws {
         let store = makeStore()
         let modified = Date(timeIntervalSince1970: 1_700_000_000)
@@ -96,6 +97,7 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(store.notes.count, 3)
         XCTAssertTrue(store.notes.allSatisfy { $0.rich?.isBlank == false })
     }
+    #endif
 
     func testNotesSavedBeforeImportExistedStillLoad() throws {
         let old = #"{"id":"6B29FC40-CA47-1067-B31D-00DD010662DA","title":"Old","body":"text","icon":"📝","tags":[],"isFavorite":false,"createdAt":0,"updatedAt":0}"#
@@ -237,6 +239,7 @@ final class NewFeatureTests: XCTestCase {
 
     // MARK: Widgets
 
+    #if os(macOS) // The widgets are only on the Mac so far.
     func testWidgetSnapshotDescribesTodayAndSurvivesARoundTrip() throws {
         let store = makeStore(SampleData.make())
         let now = Date()
@@ -261,6 +264,7 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertTrue(path.hasSuffix("/Library/Application Support/Dayfold Widget/today.json"))
         XCTAssertFalse(path.contains("/Library/Containers/"), "the widget extension can't read the app's own container")
     }
+    #endif
 
     // MARK: Appearance and shortcuts
 
@@ -269,9 +273,11 @@ final class NewFeatureTests: XCTestCase {
         XCTAssertEqual(Set(AccentChoice.allCases.map(\.label)).count, AccentChoice.allCases.count)
         XCTAssertLessThan(RowDensity.compact.rowPadding, RowDensity.comfortable.rowPadding)
         XCTAssertFalse(RowDensity.compact.showsDetails)
+        #if os(macOS) // The shortcut that works in every app is a Mac thing.
         XCTAssertEqual(CaptureShortcut(rawValue: "nonsense"), nil)
         XCTAssertEqual(CaptureShortcut.allCases.first, .off)
         XCTAssertEqual(Set(CaptureShortcut.allCases.map(\.label)).count, CaptureShortcut.allCases.count)
+        #endif
     }
 
     func testCalendarStepsByTheViewShowing() {

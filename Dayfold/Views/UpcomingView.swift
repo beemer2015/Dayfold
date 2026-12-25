@@ -3,6 +3,7 @@ import SwiftUI
 struct UpcomingView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
+    @Environment(\.isPhoneLayout) private var isPhone
 
     private var days: [Date] {
         let today = Date().startOfDay
@@ -10,8 +11,12 @@ struct UpcomingView: View {
     }
 
     var body: some View {
+        if isPhone { list } else { page }
+    }
+
+    private var page: some View {
         @Bindable var app = app
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             ScreenHeader(title: "Upcoming", subtitle: "The next seven days") {
                 Picker("Layout", selection: $app.upcomingAsBoard) {
                     Label("Board", systemImage: "rectangle.split.3x1").tag(true)
@@ -35,30 +40,37 @@ struct UpcomingView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                 }
             } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        ForEach(days, id: \.self) { day in
-                            let events = store.events(on: day)
-                            let tasks = store.tasks(on: day)
-                            PlannerSection(title: heading(day), count: events.count + tasks.count) {
-                                if events.isEmpty, tasks.isEmpty {
-                                    EmptyHint(text: "Nothing planned.")
-                                } else {
-                                    ForEach(events) { EventRow(event: $0) }
-                                    ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
-                                }
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 28)
-                    .padding(.bottom, 28)
-                    .frame(maxWidth: 860, alignment: .leading)
-                    .frame(maxWidth: .infinity)
-                }
-                .followsSelectedTask()
+                list
             }
         }
         .animation(.smooth(duration: 0.25), value: app.upcomingAsBoard)
+    }
+
+    private var list: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                if isPhone { ScreenHeader(title: "Upcoming", subtitle: "The next seven days") }
+                ForEach(days, id: \.self) { day in
+                    let events = store.events(on: day)
+                    let tasks = store.tasks(on: day)
+                    PlannerSection(title: heading(day), count: events.count + tasks.count) {
+                        if events.isEmpty, tasks.isEmpty {
+                            EmptyHint(text: "Nothing planned.")
+                        } else {
+                            ForEach(events) { EventRow(event: $0) }
+                            ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, isPhone ? 16 : 28)
+            .padding(.top, isPhone ? 4 : 0)
+            .padding(.bottom, 28)
+            .frame(maxWidth: 860, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .swipeableRows()
+        .followsSelectedTask()
     }
 
     private func heading(_ day: Date) -> String {

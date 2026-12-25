@@ -1,6 +1,8 @@
-import AppKit
 import Foundation
 import Observation
+#if os(macOS)
+import AppKit
+#endif
 
 /// Everything the coordinator needs from macOS. The live version talks to UNUserNotificationCenter and
 /// the Dock; tests use a recording fake; `--demo` and test launches of the app pass no client at all.
@@ -86,12 +88,14 @@ final class NotificationCoordinator {
         // Midnight moves tasks into "overdue"; waking, a new time zone or coming back to the app can
         // all make the pending alerts or the permission stale.
         let center = NotificationCenter.default
-        let names: [(NotificationCenter, Notification.Name)] = [
+        var names: [(NotificationCenter, Notification.Name)] = [
             (center, .NSCalendarDayChanged),
             (center, .NSSystemTimeZoneDidChange),
-            (center, NSApplication.didBecomeActiveNotification),
-            (NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification),
+            (center, AppLifecycle.didBecomeActive),
         ]
+        #if os(macOS)
+        names.append((NSWorkspace.shared.notificationCenter, NSWorkspace.didWakeNotification))
+        #endif
         for (source, name) in names {
             observers.append(source.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.scheduleSync() }

@@ -3,6 +3,7 @@ import SwiftUI
 struct TodayView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
+    @Environment(\.isPhoneLayout) private var isPhone
 
     var body: some View {
         // Refresh once a minute so "Now" and "in 20 min" stay true.
@@ -26,12 +27,17 @@ struct TodayView: View {
                         Label("Plan My Day", systemImage: "wand.and.stars")
                     }
                     .help("Find room on the calendar for today's tasks. You see the plan before anything changes.")
+                    #if os(iOS)
+                    if isPhone { PhoneMoreMenu() }
+                    #endif
                 }
                 DaySummary(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
-                QuickEntryField(
-                    placeholder: "Add a task or event — try “Lunch with Maya 12:30 for 1h”",
-                    defaultDay: now
-                )
+                if !isPhone {
+                    QuickEntryField(
+                        placeholder: "Add a task or event — try “Lunch with Maya 12:30 for 1h”",
+                        defaultDay: now
+                    )
+                }
 
                 if !overdue.isEmpty {
                     PlannerSection(title: "Overdue", count: overdue.count, tint: .red) {
@@ -58,7 +64,7 @@ struct TodayView: View {
                 }
 
                 if !store.habits.isEmpty {
-                    PlannerSection(title: "Habits") {
+                    PlannerSection(title: "Habits", usesCard: false) {
                         FlowLayout(spacing: 8) {
                             ForEach(store.habits) { HabitChip(habit: $0) }
                         }
@@ -66,7 +72,7 @@ struct TodayView: View {
                     }
                 }
             }
-            .padding(28)
+            .screenPadding()
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
             // Rows slide into place when something is added, ticked off or rescheduled.
@@ -74,6 +80,7 @@ struct TodayView: View {
             .animation(.smooth(duration: 0.3), value: overdue)
             .animation(.smooth(duration: 0.3), value: events)
         }
+        .swipeableRows()
         .followsSelectedTask()
     }
 }
@@ -88,6 +95,8 @@ private struct DaySummary: View {
     let tasks: [PlannerTask]
     let overdue: [PlannerTask]
     let nextEvent: PlannerEvent?
+    @Environment(\.isPhoneLayout) private var isPhone
+    @Environment(\.dynamicTypeSize) private var textSize
     /// Counts up each time the day's ring fills, to set off the celebration.
     @State private var celebrations = 0
 
@@ -99,9 +108,12 @@ private struct DaySummary: View {
         let done = doneTasks + habitsDone
         let allDone = total > 0 && done == total
 
-        HStack(spacing: 22) {
+        // Very large text needs the whole width, so the ring goes above it.
+        let layout = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: isPhone ? 12 : 22))
+        layout {
             ZStack {
-                ProgressRing(fraction: total == 0 ? 0 : Double(done) / Double(total), size: 84, lineWidth: 9)
+                ProgressRing(fraction: total == 0 ? 0 : Double(done) / Double(total), size: isPhone ? 76 : 84, lineWidth: isPhone ? 8 : 9)
                     .animation(.snappy(duration: 0.4), value: done)
                 if allDone {
                     VStack(spacing: 1) {
@@ -123,6 +135,7 @@ private struct DaySummary: View {
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
                 }
             }
+            .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .animation(.spring(duration: 0.4, bounce: 0.4), value: allDone)
             .overlay { CelebrationBurst(trigger: celebrations).frame(width: 190, height: 190) }
             .onChange(of: allDone) { _, isDone in
@@ -149,7 +162,7 @@ private struct DaySummary: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(18)
+        .padding(isPhone ? 14 : 18)
         .cardBackground(cornerRadius: 16)
     }
 
@@ -193,6 +206,13 @@ private struct SummaryLine: View {
     var title: String
     var detail: String
     var action: () -> Void
+    @Environment(\.isPhoneLayout) private var isPhone
+    @Environment(\.dynamicTypeSize) private var textSize
+    #if os(macOS)
+    private let symbolWidth: CGFloat = 22
+    #else
+    @ScaledMetric private var symbolWidth: CGFloat = 22
+    #endif
 
     var body: some View {
         Button(action: action) {
@@ -200,9 +220,23 @@ private struct SummaryLine: View {
                 Image(systemName: symbol)
                     .font(.body.weight(.medium))
                     .foregroundStyle(color)
-                    .frame(width: 22)
-                Text(title).fontWeight(.semibold)
-                Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                    .frame(width: symbolWidth)
+                if isPhone || textSize.isAccessibilitySize {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(title).font(.callout.weight(.semibold))
+                        Text(detail).font(.caption).foregroundStyle(.secondary)
+                            .lineLimit(textSize.isAccessibilitySize ? 3 : textSize > .large ? 2 : 1)
+                    }
+                } else {
+                    Text(title)
+                        .fontWeight(.semibold)
+                        #if os(iOS)
+                        // An iPad's page can be much narrower than a Mac's window.
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                        #endif
+                    Text(detail).foregroundStyle(.secondary).lineLimit(1)
+                }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.tertiary)
             }

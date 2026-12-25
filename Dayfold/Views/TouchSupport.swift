@@ -17,7 +17,7 @@ extension View {
     /// Records where a view sits in its window, for the development scenes that drive the app by hand.
     @ViewBuilder
     func debugFrame(_ id: String) -> some View {
-        #if DEBUG
+        #if DEBUG && os(macOS)
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { DebugScenes.frames[id] = $0 }
         #else
         self
@@ -31,6 +31,9 @@ extension View {
     func pointerOrHeldTouchDrag(
         minimumDistance: CGFloat, onChanged: @escaping (CGSize) -> Void, onEnded: @escaping (CGSize) -> Void
     ) -> some View {
+        #if os(iOS)
+        gesture(HoldDragGesture(onChanged: onChanged, onEnded: onEnded))
+        #else
         if #available(macOS 27.0, *) {
             gesture(
                 DragGesture(minimumDistance: minimumDistance, coordinateSpace: .global, inputKinds: [.pointer, .indirectTouch, .pencil])
@@ -55,8 +58,62 @@ extension View {
                     .onEnded { onEnded($0.translation) }
             )
         }
+        #endif
     }
 }
+
+#if os(iOS)
+/// A touch-and-hold that is then dragged. UIKit's own recogniser is used because it gives way to the
+/// scroll view behind it when the finger moves before the hold is up, and holds the scrolling off after.
+private struct HoldDragGesture: UIGestureRecognizerRepresentable {
+    var onChanged: (CGSize) -> Void
+    var onEnded: (CGSize) -> Void
+
+    final class Coordinator {
+        var start = CGPoint.zero
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.3
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        let point = recognizer.location(in: nil)
+        let moved = CGSize(width: point.x - context.coordinator.start.x, height: point.y - context.coordinator.start.y)
+        switch recognizer.state {
+        case .began:
+            context.coordinator.start = point
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            onChanged(.zero)
+        case .changed: onChanged(moved)
+        case .ended: onEnded(moved)
+        case .cancelled, .failed: onEnded(.zero)
+        default: break
+        }
+    }
+}
+
+/// A touch-and-hold on empty space, and where in the view it was.
+struct HoldGesture: UIGestureRecognizerRepresentable {
+    var action: (CGPoint) -> Void
+
+    func makeUIGestureRecognizer(context: Context) -> UILongPressGestureRecognizer {
+        let recognizer = UILongPressGestureRecognizer()
+        recognizer.minimumPressDuration = 0.4
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UILongPressGestureRecognizer, context: Context) {
+        guard recognizer.state == .began else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        action(context.converter.localLocation)
+    }
+}
+#endif
 
 /// Lets a development run show the menu bar panel as it would look at another time of day
 /// (`--panel-time 12:40`), since what it marks as past, next and now depends on the clock.

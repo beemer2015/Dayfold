@@ -6,6 +6,10 @@ struct EventEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var draft: PlannerEvent
     @State private var scope = EventScope.thisOnly
+    #if os(iOS)
+    @Environment(AppState.self) private var app
+    @State private var asksWhatToDelete = false
+    #endif
     @FocusState private var titleFocused: Bool
     /// The event as it was when the sheet opened.
     private let original: PlannerEvent
@@ -24,46 +28,100 @@ struct EventEditor: View {
     private var isReadOnly: Bool { !(store.calendar(draft.calendarID)?.isWritable ?? true) }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    TextField("Title", text: $draft.title)
-                        .focused($titleFocused)
-                    TextField("Location", text: $draft.location)
+        sheet
+            .onAppear { titleFocused = isNew }
+            .onChange(of: draft.start) { old, new in
+                // Moving the start keeps the event the same length.
+                draft.end = draft.end.addingTimeInterval(new.timeIntervalSince(old))
+            }
+            #if os(iOS)
+            .onChange(of: draft != original) { _, changed in app.isWriting = changed }
+            .onDisappear { app.isWriting = false }
+            #endif
+    }
+
+    private var canSave: Bool { !isReadOnly && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private func save() {
+        store.saveEvent(draft, scope: isOccurrence ? scope : .thisOnly)
+        dismiss()
+    }
+
+    private var form: some View {
+        Form {
+            Section {
+                TextField("Title", text: $draft.title)
+                    .focused($titleFocused)
+                TextField("Location", text: $draft.location)
+            }
+            Section {
+                Toggle("All day", isOn: $draft.isAllDay)
+                DatePicker("Starts", selection: $draft.start, displayedComponents: components)
+                DatePicker("Ends", selection: $draft.end, in: draft.start..., displayedComponents: components)
+                RepeatPicker(
+                    rule: $draft.repeatRule, start: draft.start,
+                    customName: "Custom (set in Apple Calendar)", alsoOffer: original.repeatRule
+                )
+                if isOccurrence {
+                    Picker("Change", selection: ruleChanged ? .constant(EventScope.future) : $scope) {
+                        ForEach(EventScope.allCases) { Text($0.label).tag($0) }
+                    }
+                    .disabled(ruleChanged)
                 }
-                Section {
-                    Toggle("All day", isOn: $draft.isAllDay)
-                    DatePicker("Starts", selection: $draft.start, displayedComponents: components)
-                    DatePicker("Ends", selection: $draft.end, in: draft.start..., displayedComponents: components)
-                    RepeatPicker(
-                        rule: $draft.repeatRule, start: draft.start,
-                        customName: "Custom (set in Apple Calendar)", alsoOffer: original.repeatRule
-                    )
-                    if isOccurrence {
-                        Picker("Change", selection: ruleChanged ? .constant(EventScope.future) : $scope) {
-                            ForEach(EventScope.allCases) { Text($0.label).tag($0) }
-                        }
-                        .disabled(ruleChanged)
+            }
+            Section {
+                Picker("Calendar", selection: $draft.calendarID) {
+                    ForEach(selectableCalendars) { calendar in
+                        Text(calendar.name).tag(calendar.id)
                     }
                 }
+                TextField("Notes", text: $draft.notes, axis: .vertical)
+                    .lineLimit(3...6)
+            }
+            if isReadOnly {
                 Section {
-                    Picker("Calendar", selection: $draft.calendarID) {
-                        ForEach(selectableCalendars) { calendar in
-                            Text(calendar.name).tag(calendar.id)
-                        }
-                    }
-                    TextField("Notes", text: $draft.notes, axis: .vertical)
-                        .lineLimit(3...6)
+                    Label("This calendar is read-only, so the event can't be changed here.", systemImage: "lock")
+                        .foregroundStyle(.secondary)
                 }
-                if isReadOnly {
-                    Section {
-                        Label("This calendar is read-only, so the event can't be changed here.", systemImage: "lock")
-                            .foregroundStyle(.secondary)
+            }
+            #if os(iOS)
+            if !isNew, !isReadOnly {
+                Section {
+                    Button("Delete Event", role: .destructive) {
+                        if isOccurrence { asksWhatToDelete = true } else { delete(.thisOnly) }
+                    }
+                    .confirmationDialog("This event repeats.", isPresented: $asksWhatToDelete, titleVisibility: .visible) {
+                        Button("Delete This Event Only", role: .destructive) { delete(.thisOnly) }
+                        Button("Delete This and Future Events", role: .destructive) { delete(.future) }
                     }
                 }
             }
-            .formStyle(.grouped)
-            .disabled(isReadOnly)
+            #endif
+        }
+        .formStyle(.grouped)
+        .disabled(isReadOnly)
+    }
+
+    #if os(iOS)
+    private var sheet: some View {
+        NavigationStack {
+            form
+                .navigationTitle(isNew ? "New Event" : isReadOnly ? "Event" : "Edit Event")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Cancel", systemImage: "xmark") { dismiss() }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(isNew ? "Add" : "Save", action: save).disabled(!canSave)
+                    }
+                }
+        }
+    }
+    #else
+    private var sheet: some View {
+        VStack(spacing: 0) {
+            form
 
             Divider()
             HStack {
@@ -81,22 +139,15 @@ struct EventEditor: View {
                 Spacer()
                 Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(isNew ? "Add Event" : "Save") {
-                    store.saveEvent(draft, scope: isOccurrence ? scope : .thisOnly)
-                    dismiss()
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(isReadOnly || draft.title.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(isNew ? "Add Event" : "Save", action: save)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(!canSave)
             }
             .padding(14)
         }
         .frame(width: 440)
-        .onAppear { titleFocused = isNew }
-        .onChange(of: draft.start) { old, new in
-            // Moving the start keeps the event the same length.
-            draft.end = draft.end.addingTimeInterval(new.timeIntervalSince(old))
-        }
     }
+    #endif
 
     private func delete(_ scope: EventScope) {
         store.deleteEvent(draft.id, scope: scope)

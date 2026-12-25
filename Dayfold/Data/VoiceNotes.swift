@@ -1,7 +1,9 @@
-import AppKit
 import AVFoundation
 import Foundation
 import Observation
+#if os(iOS)
+import UIKit
+#endif
 
 /// Records voice notes, keeps their audio files, has them transcribed and plays them back.
 /// One of these exists for the whole app, so a recording carries on when you leave the note or close the panel.
@@ -55,7 +57,7 @@ final class VoiceNotes {
     @ObservationIgnored private var ticker: Timer?
     @ObservationIgnored private var player: AVAudioPlayer?
     @ObservationIgnored private var transcriptions: [UUID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var observer: NSObjectProtocol?
+    @ObservationIgnored private var observers: [NSObjectProtocol] = []
 
     /// The real recordings folder, beside planner.json.
     static var defaultDirectory: URL {
@@ -82,11 +84,23 @@ final class VoiceNotes {
         self.isNoteOpen = isNoteOpen
         guard directory != nil else { return }
         seenAttached = store.recordingFileNames
-        observer = NotificationCenter.default.addObserver(
-            forName: NSApplication.willTerminateNotification, object: nil, queue: .main
-        ) { [weak self] _ in
+        observers.append(NotificationCenter.default.addObserver(forName: AppLifecycle.willTerminate, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.appWillTerminate() }
-        }
+        })
+        #if os(iOS)
+        observers.append(NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.didLeaveScreen() }
+        })
+        observers.append(NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: nil, queue: .main
+        ) { [weak self] note in
+            let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            guard raw == AVAudioSession.InterruptionType.began.rawValue else { return }
+            MainActor.assumeIsolated { self?.wasInterrupted() }
+        })
+        #endif
         // A transcript that was still waiting when the app last quit goes in now; no editor exists yet.
         filePendingTranscripts()
     }
@@ -261,9 +275,15 @@ final class VoiceNotes {
 
     func togglePlayback(_ recording: NoteRecording) {
         if playingID == recording.id, let player {
-            if player.isPlaying { player.pause() } else { player.play() }
+            if player.isPlaying {
+                player.pause()
+            } else {
+                AudioRoute.play()
+                player.play()
+            }
             isPlaying = player.isPlaying
         } else if load(recording), let player {
+            AudioRoute.play()
             isPlaying = player.play()
         }
         if isPlaying { startTicker() } else { stopTickerIfIdle() }
@@ -276,6 +296,7 @@ final class VoiceNotes {
     }
 
     func stopPlayback() {
+        if player != nil { AudioRoute.release() }
         player?.stop()
         player = nil
         playingID = nil
@@ -338,6 +359,7 @@ final class VoiceNotes {
                 // Reached the end.
                 isPlaying = false
                 position = 0
+                AudioRoute.release()
             }
         }
         stopTickerIfIdle()
@@ -355,6 +377,31 @@ final class VoiceNotes {
         }
         seenAttached.formIntersection(referenced)
     }
+
+    #if os(iOS)
+    /// An iPhone app is rarely told that it is being closed, so deleted audio is cleared away when it
+    /// leaves the screen instead, unless Undo is still on offer.
+    private func didLeaveScreen() {
+        guard !isRecording, store.toast?.canUndo != true else { return }
+        removeDeletedAudio()
+    }
+
+    /// A call, an alarm or another app has taken over the sound. What was recorded is kept at once,
+    /// since iOS may not give Dayfold another chance to.
+    private func wasInterrupted() {
+        if isRecording {
+            let kept = stopRecording() != nil
+            store.flush()
+            problem = .failed(kept
+                ? "A call or another app stopped the recording. What was captured has been kept."
+                : "A call or another app stopped the recording before anything was captured.")
+        } else if isPlaying {
+            player?.pause()
+            isPlaying = false
+            stopTickerIfIdle()
+        }
+    }
+    #endif
 
     private func appWillTerminate() {
         if isRecording {

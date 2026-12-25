@@ -56,6 +56,14 @@ final class AppState {
         showTemplates = true
     }
 
+    #if os(iOS)
+    /// Sheets there that are a window and a popover of their own on the Mac.
+    var showSettings = false
+    var showNewFolder = false
+    /// An event, or a line in quick add, holds something not saved yet: see `openFromOutside`.
+    @ObservationIgnored var isWriting = false
+    #endif
+
     var showQuickAdd = false
     var quickAddKind: ParsedEntry.Kind?
 
@@ -64,9 +72,15 @@ final class AppState {
         didSet { AppState.save(calendarMode.rawValue, "calendarMode") }
     }
     /// The strip of unscheduled tasks beside the calendar, for dragging onto a time.
-    var showCalendarTasks: Bool = AppState.saved("calendarTasks") != "hidden" {
+    var showCalendarTasks: Bool = (AppState.saved("calendarTasks") ?? AppState.calendarTasksAtFirst) != "hidden" {
         didSet { AppState.save(showCalendarTasks ? "shown" : "hidden", "calendarTasks") }
     }
+    #if os(macOS)
+    private static let calendarTasksAtFirst = "shown"
+    #else
+    /// On an iPad held upright the column takes the sidebar's place, so it waits to be asked for.
+    private static let calendarTasksAtFirst = "hidden"
+    #endif
     var upcomingAsBoard: Bool = AppState.saved("upcomingLayout") != "list" {
         didSet { AppState.save(upcomingAsBoard ? "board" : "list", "upcomingLayout") }
     }

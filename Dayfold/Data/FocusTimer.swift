@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 import Observation
 
@@ -54,6 +53,9 @@ final class FocusTimer {
     /// Called when a countdown ends by itself, with a title and a line of detail. The app plays a
     /// sound and posts an alert; tests and demo runs leave it unset.
     @ObservationIgnored var onFinish: (@MainActor (_ title: String, _ detail: String) -> Void)?
+    /// Called when a countdown starts, pauses, resumes or ends. The iPhone app uses it to book the
+    /// alert for the end ahead of time, since iOS stops an app that is off the screen.
+    @ObservationIgnored var onChange: (@MainActor (Run?) -> Void)?
 
     private static let defaultsKey = "focusRun"
 
@@ -186,6 +188,7 @@ final class FocusTimer {
     }
 
     private func save() {
+        onChange?(run)
         guard let defaults else { return }
         if let run, let data = try? JSONEncoder().encode(run) {
             defaults.set(data, forKey: Self.defaultsKey)

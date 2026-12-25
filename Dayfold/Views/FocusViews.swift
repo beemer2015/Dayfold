@@ -28,15 +28,21 @@ struct FocusSection: View {
                         }
                         Spacer(minLength: 4)
                         FocusControls(focus: focus)
+                            .formRowButton()
                     }
                     .accessibilityElement(children: .contain)
                 } else {
                     HStack(spacing: 8) {
+                        #if os(macOS)
                         Label("Start Focus", systemImage: "timer")
+                        #else
+                        Text("Start Focus").lineLimit(1).minimumScaleFactor(0.8)
+                        #endif
                         Spacer(minLength: 4)
                         ForEach(FocusTimer.lengths, id: \.self) { minutes in
                             Button("\(minutes) min") { focus.start(task: task, minutes: minutes) }
                                 .help("Focus on this task for \(minutes) minutes")
+                                .formRowButton()
                         }
                     }
                     .disabled(task.isDone)

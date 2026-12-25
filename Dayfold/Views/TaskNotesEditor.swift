@@ -15,8 +15,14 @@ struct TaskNotesEditor: View {
     @State private var formatOwner = UUID()
     /// Typing ends a moment after the field loses focus, so a click on the bar doesn't hide the bar.
     @State private var endEditing: Task<Void, Never>?
+    #if os(macOS)
     /// The window the notes are in, for the Format menu, which only works in the window in front.
     @State private var host = WindowHolder()
+    #else
+    /// Where the cursor goes once the field has the focus. While iOS is still making the field, it puts
+    /// the cursor after the first letter, whatever `selection` says.
+    @State private var awaitedSelection: Range<Int>?
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -41,14 +47,19 @@ struct TaskNotesEditor: View {
                     .controlSize(.small)
             }
         }
+        #if os(macOS)
         .background(WindowReader { window in
             host.window = window
             NoteFormatTarget.shared.setWindow(window, owner: formatOwner)
         })
+        #endif
         .onChange(of: isFocused) { _, focused in
             endEditing?.cancel()
             if focused {
                 isEditing = true
+                #if os(iOS)
+                if let range = awaitedSelection { select(range, in: text) }
+                #endif
             } else {
                 endEditing = Task {
                     try? await Task.sleep(for: .milliseconds(250))
@@ -70,8 +81,7 @@ struct TaskNotesEditor: View {
 
     private func beginEditing() {
         isEditing = true
-        let end = text.endIndex
-        selection = TextSelection(range: end..<end)
+        select(text.count..<text.count, in: text)
         DispatchQueue.main.async { isFocused = true }
     }
 
@@ -93,7 +103,9 @@ struct TaskNotesEditor: View {
     private func publish(_ state: MenuState) {
         if state.isFocused {
             NoteFormatTarget.shared.publish(owner: formatOwner, canFormat: true, marks: state.marks, kind: state.kind, perform: perform)
+            #if os(macOS)
             NoteFormatTarget.shared.setWindow(host.window, owner: formatOwner)
+            #endif
         } else {
             NoteFormatTarget.shared.withdraw(owner: formatOwner)
         }
@@ -137,13 +149,18 @@ struct TaskNotesEditor: View {
     }
 
     private func select(_ range: Range<Int>, in text: String) {
+        #if os(iOS)
+        awaitedSelection = isFocused ? nil : range
+        #endif
         let lower = text.index(text.startIndex, offsetBy: min(range.lowerBound, text.count))
         let upper = text.index(text.startIndex, offsetBy: min(range.upperBound, text.count))
         selection = TextSelection(range: lower..<upper)
     }
 }
 
+#if os(macOS)
 /// Holds the notes' window without keeping it alive.
 private final class WindowHolder {
     weak var window: NSWindow?
 }
+#endif

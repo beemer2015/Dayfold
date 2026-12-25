@@ -8,8 +8,15 @@ struct CheckCircle: View {
     var size: CGFloat = 18
     var action: () -> Void
     @State private var isHovering = false
+    #if os(iOS)
+    @ScaledMetric private var scale: CGFloat = 1
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        // As large as the text beside it, up to a point.
+        let size = size * min(max(scale, 1), 1.7)
+        #endif
         Button(action: action) {
             ZStack {
                 if isDone {
@@ -101,15 +108,24 @@ struct FlowLayout: Layout {
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let points = arrange(width: bounds.width, subviews: subviews).points
         for (index, point) in points.enumerated() {
-            subviews[index].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+            subviews[index].place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: room(for: subviews[index], width: bounds.width))
         }
+    }
+
+    /// Each child at its natural size. On a touch screen it is no wider than the row, or one long name in very
+    /// large text would push the whole page past the edge of the screen.
+    private func room(for subview: LayoutSubview, width: CGFloat) -> ProposedViewSize {
+        #if os(iOS)
+        if subview.sizeThatFits(.unspecified).width > width + 0.5 { return ProposedViewSize(width: width, height: nil) }
+        #endif
+        return .unspecified
     }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
         var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
         var points: [CGPoint] = []
         for subview in subviews {
-            let size = subview.sizeThatFits(.unspecified)
+            let size = subview.sizeThatFits(room(for: subview, width: width))
             if x > 0, x + size.width > width {
                 x = 0
                 y += rowHeight + spacing
@@ -128,8 +144,30 @@ struct ScreenHeader<Trailing: View>: View {
     var title: String
     var subtitle: String?
     @ViewBuilder var trailing: Trailing
+    #if os(iOS)
+    @Environment(\.isPhoneLayout) private var isPhone
+    #endif
 
     var body: some View {
+        #if os(iOS)
+        if isPhone {
+            // On a phone the title belongs to the navigation bar, which folds it away as you scroll.
+            // Nothing is drawn here, so the gap that would follow it is taken back.
+            Color.clear
+                .frame(height: 0)
+                .padding(.bottom, -28)
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle ?? "")
+                .toolbar { ToolbarItemGroup(placement: .primaryAction) { trailing } }
+        } else {
+            header
+        }
+        #else
+        header
+        #endif
+    }
+
+    private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.largeTitle.weight(.bold))
@@ -157,6 +195,9 @@ struct PlannerSection<Content: View>: View {
     var title: String
     var count: Int?
     var tint: Color = .primary
+    /// On an iPhone or iPad the rows of a section share a card, as they do in Apple's own apps there.
+    /// Off for content that is not rows.
+    var usesCard = true
     @ViewBuilder var content: Content
 
     var body: some View {
@@ -171,8 +212,25 @@ struct PlannerSection<Content: View>: View {
                         .animation(.snappy(duration: 0.3), value: count)
                 }
             }
-            VStack(alignment: .leading, spacing: 2) { content }
+            #if os(iOS)
+            if usesCard {
+                VStack(alignment: .leading, spacing: 2) { content }
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .cardBackground()
+                    // A row that is swiped aside ends at the card's edge.
+                    .clipShape(.rect(cornerRadius: 14))
+            } else {
+                rows
+            }
+            #else
+            rows
+            #endif
         }
+    }
+
+    private var rows: some View {
+        VStack(alignment: .leading, spacing: 2) { content }
     }
 }
 
@@ -225,17 +283,24 @@ struct ToastView: View {
     @Environment(PlannerStore.self) private var store
     let toast: Toast
 
+    #if os(iOS)
+    /// A phone is too narrow for the longer messages.
+    private static let lines = 2
+    #else
+    private static let lines = 1
+    #endif
+
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: toast.symbol).foregroundStyle(.tint)
-            Text(toast.message).lineLimit(1)
+            Text(toast.message).lineLimit(Self.lines)
             if toast.canUndo {
                 Divider().frame(height: 14)
-                Button("Undo") { store.undoLast() }
+                Button(toast.action) { store.undoLast() }
                     .buttonStyle(.plain)
                     .fontWeight(.semibold)
                     .foregroundStyle(.tint)
-                    .keyboardShortcut("z", modifiers: .command)
+                    .keyboardShortcut(toast.action == "Undo" ? KeyboardShortcut("z", modifiers: .command) : nil)
             }
         }
         .font(.callout)
@@ -254,8 +319,13 @@ struct ToastView: View {
 extension View {
     /// The quiet card surface used for tiles and columns.
     func cardBackground(cornerRadius: CGFloat = 14) -> some View {
-        background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: cornerRadius))
-            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color(nsColor: .separatorColor).opacity(0.6)))
+        #if os(iOS)
+        // The grouped background behind already sets a card apart, so it needs no outline.
+        background(Color.cardSurface, in: RoundedRectangle(cornerRadius: cornerRadius))
+        #else
+        background(Color.cardSurface, in: RoundedRectangle(cornerRadius: cornerRadius))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius).strokeBorder(Color.hairline.opacity(0.6)))
+        #endif
     }
 }
 
@@ -323,10 +393,10 @@ struct QuickEntryField: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+            .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isFocused ? Color.appAccent : Color(nsColor: .separatorColor), lineWidth: 1)
+                    .strokeBorder(isFocused ? Color.appAccent : Color.hairline, lineWidth: 1)
             )
             if !text.trimmingCharacters(in: .whitespaces).isEmpty {
                 if showsDetails {

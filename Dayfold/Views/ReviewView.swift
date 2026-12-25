@@ -4,6 +4,8 @@ import SwiftUI
 /// A look back over one week: tasks ticked off, time spent in events, habits kept, and what slipped.
 struct ReviewView: View {
     @Environment(PlannerStore.self) private var store
+    @Environment(\.isPhoneLayout) private var isPhone
+    @Environment(\.dynamicTypeSize) private var textSize
     /// 0 is this week, -1 last week, and so on.
     @State private var weekOffset = 0
 
@@ -20,7 +22,10 @@ struct ReviewView: View {
 
                 tiles(review)
 
-                HStack(alignment: .top, spacing: 14) {
+                // Side by side where there is room, one above the other on a phone.
+                let charts = isPhone || textSize.isAccessibilitySize
+                    ? AnyLayout(VStackLayout(spacing: 14)) : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+                charts {
                     ChartCard(title: "Tasks ticked off", isEmpty: review.completed.isEmpty, emptyText: "Nothing ticked off") {
                         CompletedChart(review: review)
                     }
@@ -71,16 +76,30 @@ struct ReviewView: View {
                     }
                 }
             }
-            .padding(28)
+            .screenPadding()
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
             .animation(.smooth(duration: 0.3), value: review)
         }
+        .swipeableRows()
         .followsSelectedTask()
         .onChange(of: weekOffset) { store.ensureEventsLoaded(around: anchor) }
     }
 
+    @ViewBuilder
     private var stepper: some View {
+        if isPhone {
+            // Loose buttons, which the navigation bar joins into one control.
+            Button("Earlier week", systemImage: "chevron.left") { weekOffset -= 1 }
+            if weekOffset != 0 { Button("This Week") { weekOffset = 0 } }
+            Button("Later week", systemImage: "chevron.right") { weekOffset += 1 }
+                .disabled(weekOffset >= 0)
+        } else {
+            weekStepper
+        }
+    }
+
+    private var weekStepper: some View {
         ControlGroup {
             Button { weekOffset -= 1 } label: { Label("Earlier week", systemImage: "chevron.left") }
                 .help("The week before")
@@ -111,7 +130,12 @@ struct ReviewView: View {
         let done = review.completed.count
         let change = done - review.completedWeekBefore
         let habitChecks = review.habits.reduce(0) { $0 + $1.days.prefix(review.daysElapsed).filter { $0 }.count }
-        return HStack(alignment: .top, spacing: 12) {
+        #if os(macOS)
+        let layout = HStackLayout(alignment: .top, spacing: 12)
+        #else
+        let layout = TileRows(spacing: 12, isLargeText: textSize.isAccessibilitySize)
+        #endif
+        return layout {
             StatTile(
                 label: "Tasks done", value: "\(done)",
                 detail: change == 0 ? "Same as the week before"
@@ -147,26 +171,33 @@ struct ReviewView: View {
         let longest = max(1, review.focus.first?.minutes ?? 1)
         return VStack(alignment: .leading, spacing: 10) {
             Text("Focus by task").font(.headline)
-            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+            if textSize.isAccessibilitySize {
+                // Very large text: the name and the time each get a line, with the bar under them.
                 ForEach(review.focus.prefix(6)) { line in
-                    GridRow {
-                        Text(line.title)
-                            .lineLimit(1)
-                            .frame(maxWidth: 240, alignment: .leading)
-                        GeometryReader { geometry in
-                            RoundedRectangle(cornerRadius: 3)
-                                .fill(Color.appAccent)
-                                .frame(width: max(4, geometry.size.width * CGFloat(line.minutes) / CGFloat(longest)), height: 10)
-                                .frame(maxHeight: .infinity, alignment: .center)
-                        }
-                        .frame(height: 18)
-                        Text(DayText.duration(minutes: line.minutes))
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .gridColumnAlignment(.trailing)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(line.title).lineLimit(3)
+                        Text(DayText.duration(minutes: line.minutes)).font(.callout).foregroundStyle(.secondary)
+                        focusBar(line.minutes, longest: longest)
                     }
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(line.title): \(DayText.duration(minutes: line.minutes)) in \(line.sessions) sessions")
+                    .accessibilityLabel(focusLabel(line))
+                }
+            } else {
+                Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 8) {
+                    ForEach(review.focus.prefix(6)) { line in
+                        GridRow {
+                            Text(line.title)
+                                .lineLimit(1)
+                                .frame(maxWidth: isPhone ? 130 : 240, alignment: .leading)
+                            focusBar(line.minutes, longest: longest)
+                            Text(DayText.duration(minutes: line.minutes))
+                                .font(.callout.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .gridColumnAlignment(.trailing)
+                        }
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(focusLabel(line))
+                    }
                 }
             }
             if review.focus.count > 6 {
@@ -178,60 +209,155 @@ struct ReviewView: View {
         .cardBackground()
     }
 
+    private func focusBar(_ minutes: Int, longest: Int) -> some View {
+        GeometryReader { geometry in
+            RoundedRectangle(cornerRadius: 3)
+                .fill(Color.appAccent)
+                .frame(width: max(4, geometry.size.width * CGFloat(minutes) / CGFloat(longest)), height: 10)
+                .frame(maxHeight: .infinity, alignment: .center)
+        }
+        .frame(height: 18)
+    }
+
+    private func focusLabel(_ line: WeekReview.FocusLine) -> String {
+        "\(line.title): \(DayText.duration(minutes: line.minutes)) in \(line.sessions) sessions"
+    }
+
     // MARK: Habits
 
     private func habits(_ review: WeekReview) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Habits").font(.headline)
-            VStack(spacing: 0) {
-                HStack(spacing: 0) {
-                    Spacer()
-                    ForEach(review.days) { day in
-                        Text(day.date.formatted(.dateTime.weekday(.narrow)))
-                            .font(.caption.weight(day.date.isToday ? .bold : .regular))
-                            .foregroundStyle(day.date.isToday ? Color.primary : Color.secondary)
-                            .frame(width: 30)
-                    }
-                    Color.clear.frame(width: 44, height: 1)
-                }
-                .padding(.bottom, 4)
-                ForEach(review.habits) { week in
-                    let habit = store.habits.first { $0.id == week.id }
-                    let color = habit?.color ?? .appAccent
-                    HStack(spacing: 0) {
-                        Image(systemName: habit?.symbol ?? "checkmark.seal")
-                            .foregroundStyle(color)
-                            .frame(width: 28, alignment: .leading)
-                        Text(week.name).lineLimit(1)
-                        Spacer(minLength: 12)
-                        ForEach(Array(review.days.enumerated()), id: \.offset) { index, day in
-                            ZStack {
-                                if week.days[index] {
-                                    Circle().fill(color)
-                                } else if day.isFuture {
-                                    Circle().strokeBorder(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
-                                } else {
-                                    Circle().fill(color.opacity(0.13))
-                                }
-                            }
-                            .frame(width: 16, height: 16)
-                            .frame(width: 30, height: 28)
-                        }
-                        Text("\(week.count)/\(max(1, review.daysElapsed))")
-                            .font(.callout.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .frame(width: 44, alignment: .trailing)
-                    }
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("\(week.name): \(week.count) of \(review.daysElapsed) days")
-                }
+            if textSize.isAccessibilitySize {
+                ForEach(review.habits) { habitBlock($0, in: review) }
+            } else {
+                habitTable(review)
             }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .cardBackground()
     }
+
+    private func habitTable(_ review: WeekReview) -> some View {
+        let dayWidth: CGFloat = isPhone ? 24 : 30
+        let totalWidth: CGFloat = isPhone ? 34 : 44
+        return VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                Spacer()
+                ForEach(review.days) { day in
+                    dayLetter(day.date).frame(width: dayWidth)
+                }
+                Color.clear.frame(width: totalWidth, height: 1)
+            }
+            .padding(.bottom, 4)
+            ForEach(review.habits) { week in
+                let habit = store.habits.first { $0.id == week.id }
+                let color = habit?.color ?? .appAccent
+                HStack(spacing: 0) {
+                    Image(systemName: habit?.symbol ?? "checkmark.seal")
+                        .foregroundStyle(color)
+                        .frame(width: 28, alignment: .leading)
+                    Text(week.name).lineLimit(1)
+                    Spacer(minLength: 12)
+                    ForEach(Array(review.days.enumerated()), id: \.offset) { index, day in
+                        habitDot(isDone: week.days[index], isFuture: day.isFuture, color: color)
+                            .frame(width: 16, height: 16)
+                            .frame(width: dayWidth, height: 28)
+                    }
+                    Text("\(week.count)/\(max(1, review.daysElapsed))")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .frame(width: totalWidth, alignment: .trailing)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("\(week.name): \(week.count) of \(review.daysElapsed) days")
+            }
+        }
+    }
+
+    /// A habit's week for very large text: its name and count on their own lines, the days across the card.
+    private func habitBlock(_ week: WeekReview.HabitWeek, in review: WeekReview) -> some View {
+        let habit = store.habits.first { $0.id == week.id }
+        let color = habit?.color ?? .appAccent
+        return VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: habit?.symbol ?? "checkmark.seal").foregroundStyle(color)
+            Text(week.name).lineLimit(3)
+            Text("\(week.count) of \(max(1, review.daysElapsed)) days").font(.callout).foregroundStyle(.secondary)
+            HStack(spacing: 0) {
+                ForEach(Array(review.days.enumerated()), id: \.offset) { index, day in
+                    VStack(spacing: 4) {
+                        dayLetter(day.date).dynamicTypeSize(...DynamicTypeSize.accessibility2)
+                        habitDot(isDone: week.days[index], isFuture: day.isFuture, color: color).frame(width: 28, height: 28)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+        }
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(week.name): \(week.count) of \(review.daysElapsed) days")
+    }
+
+    private func dayLetter(_ date: Date) -> some View {
+        Text(date.formatted(.dateTime.weekday(.narrow)))
+            .font(.caption.weight(date.isToday ? .bold : .regular))
+            .foregroundStyle(date.isToday ? Color.primary : Color.secondary)
+    }
+
+    @ViewBuilder
+    private func habitDot(isDone: Bool, isFuture: Bool, color: Color) -> some View {
+        if isDone {
+            Circle().fill(color)
+        } else if isFuture {
+            Circle().strokeBorder(Color.secondary.opacity(0.25), style: StrokeStyle(lineWidth: 1, dash: [2, 2]))
+        } else {
+            Circle().fill(color.opacity(0.13))
+        }
+    }
 }
+
+#if os(iOS)
+/// The headline numbers in as many rows as they need: all side by side on a wide iPad, three or two to a row
+/// where it is narrower. The last row's tiles share its whole width, and all tiles of a row are equally tall.
+private struct TileRows: Layout {
+    var spacing: CGFloat
+    /// Very large text gets a row for each tile on a phone, and two to a row on an iPad.
+    var isLargeText: Bool
+
+    private func perRow(_ width: CGFloat) -> Int {
+        if isLargeText { return width < 420 ? 1 : 2 }
+        return width < 420 ? 2 : width < 700 ? 3 : 5
+    }
+
+    private func rows(_ subviews: Subviews, width: CGFloat) -> [(items: Range<Int>, itemWidth: CGFloat, height: CGFloat)] {
+        let perRow = perRow(width)
+        return stride(from: 0, to: subviews.count, by: perRow).map { start in
+            let items = start..<min(start + perRow, subviews.count)
+            let itemWidth = (width - spacing * CGFloat(items.count - 1)) / CGFloat(items.count)
+            let height = items.map { subviews[$0].sizeThatFits(ProposedViewSize(width: itemWidth, height: nil)).height }.max() ?? 0
+            return (items, itemWidth, height)
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 340
+        let rows = rows(subviews, width: width)
+        return CGSize(width: width, height: rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(subviews, width: bounds.width) {
+            for (column, index) in row.items.enumerated() {
+                let x = bounds.minX + CGFloat(column) * (row.itemWidth + spacing)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: row.itemWidth, height: row.height))
+            }
+            y += row.height + spacing
+        }
+    }
+}
+#endif
 
 /// One headline number with a label above and a line of context below.
 private struct StatTile: View {
@@ -277,6 +403,10 @@ private struct ChartCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             Text(title).font(.headline)
             content
+                #if os(iOS)
+                // Seven days have to fit side by side under the bars.
+                .dynamicTypeSize(...DynamicTypeSize.large)
+                #endif
                 .frame(height: 190)
                 .overlay {
                     if isEmpty {

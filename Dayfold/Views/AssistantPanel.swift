@@ -37,10 +37,14 @@ struct AssistantPanel: View {
             Image(systemName: "sparkles").foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Assistant").font(.headline)
-                Text("Runs on this Mac · asks before changing anything")
+                Text("Runs on \(DeviceText.this) · asks before changing anything")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    #if os(macOS)
                     .lineLimit(1)
+                    #else
+                    .lineLimit(2)
+                    #endif
             }
             Spacer(minLength: 4)
             Button {
@@ -132,10 +136,10 @@ struct AssistantPanel: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .strokeBorder(isFocused ? Color.appAccent : Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(isFocused ? Color.appAccent : Color.hairline, lineWidth: 1)
         )
         .padding(12)
     }
@@ -271,9 +275,10 @@ struct AssistantUnavailableView: View {
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
             if state == .appleIntelligenceOff {
-                Button("Open System Settings…") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.Siri-Settings.extension") { NSWorkspace.shared.open(url) }
-                }
+                #if os(macOS)
+                // An iPhone app can only open its own page in Settings, which has nothing about this.
+                Button("Open System Settings…") { SystemSettings.assistant.open() }
+                #endif
             }
             Spacer()
             Spacer()
@@ -285,17 +290,23 @@ struct AssistantUnavailableView: View {
     private var symbol: String {
         switch state {
         case .appleIntelligenceOff: "sparkles"
-        case .unsupportedDevice: "desktopcomputer.trianglebadge.exclamationmark"
+        case .unsupportedDevice: Self.unsupportedSymbol
         default: "exclamationmark.triangle"
         }
     }
+
+    #if os(macOS)
+    private static let unsupportedSymbol = "desktopcomputer.trianglebadge.exclamationmark"
+    #else
+    private static let unsupportedSymbol = "iphone.slash"
+    #endif
 
     private var title: String {
         switch state {
         case .ready: ""
         case .appleIntelligenceOff: "Apple Intelligence is off"
         case .downloading: "Getting the model ready"
-        case .unsupportedDevice: "Not available on this Mac"
+        case .unsupportedDevice: "Not available on \(DeviceText.this)"
         case .unavailable: "The assistant isn't available"
         }
     }
@@ -303,9 +314,9 @@ struct AssistantUnavailableView: View {
     private var detail: String {
         switch state {
         case .ready: ""
-        case .appleIntelligenceOff: "The assistant runs on Apple's on-device model. Turn on Apple Intelligence in System Settings and it will appear here."
-        case .downloading: "macOS is still downloading the on-device model. This can take a while; the assistant will be ready here when it finishes."
-        case .unsupportedDevice: "The assistant needs a Mac that supports Apple Intelligence. Everything else in Dayfold works as usual."
+        case .appleIntelligenceOff: "The assistant runs on Apple's on-device model. Turn on Apple Intelligence in \(DeviceText.settingsApp) and it will appear here."
+        case .downloading: "\(DeviceText.system) is still downloading the on-device model. This can take a while; the assistant will be ready here when it finishes."
+        case .unsupportedDevice: "The assistant needs \(DeviceText.one) that supports Apple Intelligence. Everything else in Dayfold works as usual."
         case .unavailable: "The on-device model can't be used right now. Try again later."
         }
     }

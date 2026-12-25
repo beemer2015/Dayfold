@@ -16,6 +16,7 @@ struct EntryDetailBar: View {
 
     @State private var showsWhen = false
     @State private var showsCustomRepeat = false
+    @Environment(\.isPhoneLayout) private var isPhone
 
     var body: some View {
         FlowLayout(spacing: 6) {
@@ -34,17 +35,20 @@ struct EntryDetailBar: View {
             ForEach(entry.tags, id: \.self) { tag in
                 Chip(text: tag, systemImage: "number", color: .secondary)
             }
-            Button(action: onAdd) {
-                Label("Add", systemImage: "return")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 3)
-                    .background(Color.appAccent, in: Capsule())
+            // A phone's add sheet has its own Add button.
+            if !isPhone {
+                Button(action: onAdd) {
+                    Label("Add", systemImage: "return")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Color.appAccent, in: Capsule())
+                }
+                .buttonStyle(.plain)
+                .touchTarget(4)
+                .help("Add it (Return)")
             }
-            .buttonStyle(.plain)
-            .touchTarget(4)
-            .help("Add it (Return)")
         }
         .onAppear {
             #if DEBUG
@@ -70,7 +74,7 @@ struct EntryDetailBar: View {
         .buttonStyle(.plain)
         .touchTarget(4)
         .help("Set the date and time")
-        .popover(isPresented: $showsWhen, arrowEdge: .bottom) { whenPopover }
+        .popover(isPresented: $showsWhen, arrowEdge: Edge.popoverSide(.bottom)) { whenPopover }
         .onChange(of: showsWhen) { _, isShown in
             if !isShown { onDone() }
         }
@@ -125,7 +129,7 @@ struct EntryDetailBar: View {
             }
         }
         .padding(14)
-        .frame(width: 270)
+        .popoverSize(width: 270)
     }
 
     // MARK: Repeat, priority, list
@@ -144,7 +148,7 @@ struct EntryDetailBar: View {
         }
         .pillMenu(isSet: entry.repeatRule != nil)
         .help("Repeat it")
-        .popover(isPresented: $showsCustomRepeat, arrowEdge: .bottom) {
+        .popover(isPresented: $showsCustomRepeat, arrowEdge: Edge.popoverSide(.bottom)) {
             RepeatRuleEditor(rule: entry.repeatRule, start: entry.day ?? Date().startOfDay) { rule in
                 choices.repeatRule = .some(rule)
                 showsCustomRepeat = false

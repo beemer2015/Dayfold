@@ -8,6 +8,8 @@ struct TaskRow: View {
     var showFolder = true
     var compact = false
     @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
+    @Environment(\.isPhoneLayout) private var isPhone
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let folder = store.folder(task.folderID)
@@ -18,30 +20,25 @@ struct TaskRow: View {
             .padding(.top, 1)
 
             VStack(alignment: .leading, spacing: 4) {
-                StrikeText(text: task.title, isStruck: task.isDone)
-                    .lineLimit(compact ? 2 : 3)
-                    .fixedSize(horizontal: false, vertical: true)
+                // On a phone the date sits beside the title only, so the chips get the full width. Very large
+                // text leaves no room for it there, so it goes under the title.
+                if isPhone, textSize.isAccessibilitySize {
+                    title
+                    marks
+                } else if isPhone {
+                    HStack(alignment: .top, spacing: 8) {
+                        title
+                        Spacer(minLength: 0)
+                        marks
+                    }
+                } else {
+                    title
+                }
                 // Compact rows keep to one line: the chips move out, and only the priority flag stays.
                 if density.showsDetails || compact { chips(folder: folder) }
             }
-            Spacer(minLength: 4)
-            if !density.showsDetails, !compact, task.repeatRule != nil {
-                Image(systemName: "repeat")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .help(task.repeatRule?.label ?? "")
-            }
-            if !density.showsDetails, !compact, task.priority != .none {
-                Image(systemName: "flag.fill")
-                    .font(.caption2)
-                    .foregroundStyle(task.priority.color)
-                    .help("\(task.priority.label) priority")
-            }
-            if showDue, !compact, let label = DayText.due(task) {
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(isOverdue ? Color.red : Color.secondary)
-            }
+            Spacer(minLength: isPhone ? 0 : 4)
+            if !isPhone { marks }
         }
         .padding(.vertical, compact ? 6 : density.rowPadding)
         .padding(.horizontal, 10)
@@ -49,9 +46,48 @@ struct TaskRow: View {
         .rowHighlight(isSelected: app.selectedTaskID == task.id)
         .onTapGesture { app.selectedTaskID = app.selectedTaskID == task.id ? nil : task.id }
         .draggable("task:\(task.id)")
+        #if os(iOS)
+        .swipeActions(edge: .leading) {
+            Button(task.isDone ? "Not Done" : "Done", systemImage: task.isDone ? "arrow.uturn.backward" : "checkmark") { store.toggleTask(task.id) }
+                .tint(.green)
+        }
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
+            Button("Tomorrow", systemImage: "arrow.turn.up.right") { setDue(Date().startOfDay.addingDays(1)) }
+                .tint(.orange)
+        }
+        #endif
         .contextMenu { menu }
         .id(task.id)
         .preference(key: TaskOrderKey.self, value: [task.id])
+    }
+
+    private var title: some View {
+        StrikeText(text: task.title, isStruck: task.isDone)
+            .lineLimit(compact ? 2 : 3)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// At the end of the row: the date, and in compact rows what the chips would have said.
+    @ViewBuilder
+    private var marks: some View {
+        if !density.showsDetails, !compact, task.repeatRule != nil {
+            Image(systemName: "repeat")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .help(task.repeatRule?.label ?? "")
+        }
+        if !density.showsDetails, !compact, task.priority != .none {
+            Image(systemName: "flag.fill")
+                .font(.caption2)
+                .foregroundStyle(task.priority.color)
+                .help("\(task.priority.label) priority")
+        }
+        if showDue, !compact, let label = DayText.due(task) {
+            Text(label)
+                .font(.caption)
+                .foregroundStyle(isOverdue ? Color.red : Color.secondary)
+        }
     }
 
     private var isOverdue: Bool {
@@ -130,10 +166,12 @@ struct TaskRow: View {
             if let template = store.saveAsTemplate([task], name: task.title) { app.openTemplates(template.id) }
         }
         Divider()
-        Button("Delete", role: .destructive) {
-            if app.selectedTaskID == task.id { app.selectedTaskID = nil }
-            store.deleteTask(task.id)
-        }
+        Button("Delete", role: .destructive, action: delete)
+    }
+
+    private func delete() {
+        if app.selectedTaskID == task.id { app.selectedTaskID = nil }
+        store.deleteTask(task.id)
     }
 
     private func setEstimate(_ minutes: Int?) {
@@ -146,6 +184,13 @@ struct TaskRow: View {
         var copy = task
         copy.due = date
         copy.hasTime = false
+        #if os(iOS)
+        // A task at 5 PM stays at 5 PM on its new day.
+        if let date, let due = task.due, task.hasTime {
+            copy.due = due.movedToDay(date)
+            copy.hasTime = true
+        }
+        #endif
         store.saveTask(copy)
     }
 }
@@ -156,6 +201,7 @@ struct EventRow: View {
     let event: PlannerEvent
     var compact = false
     @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let calendar = store.calendar(event.calendarID)
@@ -179,7 +225,7 @@ struct EventRow: View {
                     Text(detail(calendar: calendar))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(compact ? 2 : 1)
+                        .lineLimit(textSize.isAccessibilitySize ? 3 : compact ? 2 : 1)
                 }
                 Spacer(minLength: 0)
             }
@@ -190,6 +236,11 @@ struct EventRow: View {
         .rowHighlight()
         .onTapGesture { app.editingEvent = event }
         .draggable("event:\(event.id)")
+        #if os(iOS)
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) { store.deleteEvent(event.id) }
+        }
+        #endif
         .contextMenu {
             Button("Edit…") { app.editingEvent = event }
             Button("Show in Calendar") {
@@ -252,6 +303,7 @@ struct TimelineEventRow: View {
     /// True for the first event that hasn't started yet.
     let isNext: Bool
     @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         let calendar = store.calendar(event.calendarID)
@@ -269,7 +321,7 @@ struct TimelineEventRow: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 70, alignment: .trailing)
+            .timeColumn(width: 70, touchWidth: 80)
 
             RoundedRectangle(cornerRadius: 2)
                 .fill(calendar?.color ?? .appAccent)
@@ -295,7 +347,7 @@ struct TimelineEventRow: View {
                     Text(detail(calendar: calendar))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .lineLimit(textSize.isAccessibilitySize ? 3 : 1)
                 }
             }
             Spacer(minLength: 0)
@@ -307,6 +359,11 @@ struct TimelineEventRow: View {
         .rowHighlight()
         .onTapGesture { app.editingEvent = event }
         .draggable("event:\(event.id)")
+        #if os(iOS)
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) { store.deleteEvent(event.id) }
+        }
+        #endif
         .contextMenu {
             Button("Edit…") { app.editingEvent = event }
             Button("Show in Calendar") {

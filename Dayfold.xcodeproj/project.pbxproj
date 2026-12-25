@@ -25,6 +25,13 @@
 			remoteGlobalIDString = DF0000000000000000000010;
 			remoteInfo = Dayfold;
 		};
+		DF00000000000000000000AB /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = DF0000000000000000000090;
+			remoteInfo = DayfoldMobile;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -47,17 +54,71 @@
 		DF000000000000000000007B /* DayfoldWidgets.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = DayfoldWidgets.entitlements; sourceTree = "<group>"; };
 		DF0000000000000000000081 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		DF0000000000000000000011 /* Dayfold.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dayfold.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF0000000000000000000091 /* Dayfold.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Dayfold.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		DF0000000000000000000021 /* DayfoldTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DayfoldTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		DF00000000000000000000A1 /* DayfoldMobileTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = DayfoldMobileTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		DF000000000000000000009B /* Exceptions for "Dayfold" folder in "DayfoldMobile" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				App/AppDelegate.swift,
+				App/DayfoldApp.swift,
+				App/DebugSnapshots.swift,
+				App/DockPresence.swift,
+				App/LoginItem.swift,
+				App/NotificationDebugScenes.swift,
+				App/QuickCapture.swift,
+				App/RichTextDebug.swift,
+				App/VoiceDebug.swift,
+				Data/AppleNotes.swift,
+				Data/WidgetFeed.swift,
+				Dayfold.entitlements,
+				Views/AppleNotesImportSheet.swift,
+				Views/MenuBarView.swift,
+				Views/PrintViews.swift,
+				Views/RichText/RichTextEditor.swift,
+				Views/RichText/RichTextStyler.swift,
+				Views/RichText/RichTextView.swift,
+				Views/RootView.swift,
+				Views/SettingsViews.swift,
+			);
+			target = DF0000000000000000000090 /* DayfoldMobile */;
+		};
+		DF00000000000000000000A9 /* Exceptions for "DayfoldTests" folder in "DayfoldMobileTests" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				RichTextEditorTests.swift,
+			);
+			target = DF00000000000000000000A0 /* DayfoldMobileTests */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
 		DF0000000000000000000012 /* Dayfold */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DF000000000000000000009B /* Exceptions for "Dayfold" folder in "DayfoldMobile" target */,
+			);
 			path = Dayfold;
+			sourceTree = "<group>";
+		};
+		DF0000000000000000000092 /* DayfoldMobile */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DayfoldMobile;
+			sourceTree = "<group>";
+		};
+		DF00000000000000000000A2 /* DayfoldMobileTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = DayfoldMobileTests;
 			sourceTree = "<group>";
 		};
 		DF0000000000000000000022 /* DayfoldTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				DF00000000000000000000A9 /* Exceptions for "DayfoldTests" folder in "DayfoldMobileTests" target */,
+			);
 			path = DayfoldTests;
 			sourceTree = "<group>";
 		};
@@ -95,6 +156,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DF0000000000000000000094 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF00000000000000000000A4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -102,6 +177,8 @@
 			isa = PBXGroup;
 			children = (
 				DF0000000000000000000012 /* Dayfold */,
+				DF0000000000000000000092 /* DayfoldMobile */,
+				DF00000000000000000000A2 /* DayfoldMobileTests */,
 				DF0000000000000000000022 /* DayfoldTests */,
 				DF0000000000000000000072 /* DayfoldWidgets */,
 				DF000000000000000000007C /* Shared */,
@@ -124,6 +201,8 @@
 			isa = PBXGroup;
 			children = (
 				DF0000000000000000000011 /* Dayfold.app */,
+				DF0000000000000000000091 /* Dayfold.app */,
+				DF00000000000000000000A1 /* DayfoldMobileTests.xctest */,
 				DF0000000000000000000021 /* DayfoldTests.xctest */,
 				DF0000000000000000000071 /* DayfoldWidgets.appex */,
 			);
@@ -157,6 +236,54 @@
 			productName = Dayfold;
 			productReference = DF0000000000000000000011 /* Dayfold.app */;
 			productType = "com.apple.product-type.application";
+		};
+		DF0000000000000000000090 /* DayfoldMobile */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DF0000000000000000000096 /* Build configuration list for PBXNativeTarget "DayfoldMobile" */;
+			buildPhases = (
+				DF0000000000000000000093 /* Sources */,
+				DF0000000000000000000094 /* Frameworks */,
+				DF0000000000000000000095 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				DF0000000000000000000012 /* Dayfold */,
+				DF0000000000000000000092 /* DayfoldMobile */,
+				DF000000000000000000007C /* Shared */,
+			);
+			name = DayfoldMobile;
+			packageProductDependencies = (
+			);
+			productName = DayfoldMobile;
+			productReference = DF0000000000000000000091 /* Dayfold.app */;
+			productType = "com.apple.product-type.application";
+		};
+		DF00000000000000000000A0 /* DayfoldMobileTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = DF00000000000000000000A6 /* Build configuration list for PBXNativeTarget "DayfoldMobileTests" */;
+			buildPhases = (
+				DF00000000000000000000A3 /* Sources */,
+				DF00000000000000000000A4 /* Frameworks */,
+				DF00000000000000000000A5 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				DF00000000000000000000AA /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				DF00000000000000000000A2 /* DayfoldMobileTests */,
+				DF0000000000000000000022 /* DayfoldTests */,
+			);
+			name = DayfoldMobileTests;
+			packageProductDependencies = (
+			);
+			productName = DayfoldMobileTests;
+			productReference = DF00000000000000000000A1 /* DayfoldMobileTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
 		};
 		DF0000000000000000000020 /* DayfoldTests */ = {
 			isa = PBXNativeTarget;
@@ -224,6 +351,13 @@
 					DF0000000000000000000070 = {
 						CreatedOnToolsVersion = 26.0;
 					};
+					DF0000000000000000000090 = {
+						CreatedOnToolsVersion = 27.0;
+					};
+					DF00000000000000000000A0 = {
+						CreatedOnToolsVersion = 27.0;
+						TestTargetID = DF0000000000000000000090;
+					};
 				};
 			};
 			buildConfigurationList = DF0000000000000000000060 /* Build configuration list for PBXProject "Dayfold" */;
@@ -241,6 +375,8 @@
 			projectRoot = "";
 			targets = (
 				DF0000000000000000000010 /* Dayfold */,
+				DF0000000000000000000090 /* DayfoldMobile */,
+				DF00000000000000000000A0 /* DayfoldMobileTests */,
 				DF0000000000000000000020 /* DayfoldTests */,
 				DF0000000000000000000070 /* DayfoldWidgets */,
 			);
@@ -263,6 +399,20 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		DF0000000000000000000075 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF0000000000000000000095 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF00000000000000000000A5 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -293,6 +443,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		DF0000000000000000000093 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		DF00000000000000000000A3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -305,6 +469,11 @@
 			isa = PBXTargetDependency;
 			target = DF0000000000000000000070 /* DayfoldWidgets */;
 			targetProxy = DF0000000000000000000076 /* PBXContainerItemProxy */;
+		};
+		DF00000000000000000000AA /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = DF0000000000000000000090 /* DayfoldMobile */;
+			targetProxy = DF00000000000000000000AB /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -499,6 +668,128 @@
 			};
 			name = Release;
 		};
+		DF0000000000000000000097 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DF0000000000000000000081 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/DayfoldMobile-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Dayfold;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Dayfold shows your Apple Calendar events and lets you add, move and edit them.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dayfold uses the microphone only while you record a voice note. Recordings and their transcripts stay on this device.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Dayfold shows your Apple Reminders as tasks and lets you add, complete and edit them.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.dayfold.Dayfold;
+				PRODUCT_NAME = Dayfold;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		DF0000000000000000000098 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DF0000000000000000000081 /* Signing.xcconfig */;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				ENABLE_PREVIEWS = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/DayfoldMobile-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Dayfold;
+				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.productivity";
+				INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription = "Dayfold shows your Apple Calendar events and lets you add, move and edit them.";
+				INFOPLIST_KEY_NSMicrophoneUsageDescription = "Dayfold uses the microphone only while you record a voice note. Recordings and their transcripts stay on this device.";
+				INFOPLIST_KEY_NSRemindersFullAccessUsageDescription = "Dayfold shows your Apple Reminders as tasks and lets you add, complete and edit them.";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.dayfold.Dayfold;
+				PRODUCT_NAME = Dayfold;
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		DF00000000000000000000A7 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DF0000000000000000000081 /* Signing.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.dayfold.DayfoldMobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayfold.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Dayfold";
+			};
+			name = Debug;
+		};
+		DF00000000000000000000A8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = DF0000000000000000000081 /* Signing.xcconfig */;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = local.dayfold.DayfoldMobileTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Dayfold.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Dayfold";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -534,6 +825,24 @@
 			buildConfigurations = (
 				DF000000000000000000007F /* Debug */,
 				DF0000000000000000000080 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DF0000000000000000000096 /* Build configuration list for PBXNativeTarget "DayfoldMobile" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DF0000000000000000000097 /* Debug */,
+				DF0000000000000000000098 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		DF00000000000000000000A6 /* Build configuration list for PBXNativeTarget "DayfoldMobileTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DF00000000000000000000A7 /* Debug */,
+				DF00000000000000000000A8 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

@@ -85,12 +85,20 @@ private struct BarButton: View {
     var action: () -> Void
     @State private var isHovering = false
 
+    #if os(macOS)
+    private static let symbolSize: CGFloat = 13
+    private static let size = CGSize(width: 28, height: 24)
+    #else
+    private static let symbolSize: CGFloat = 17
+    private static let size = CGSize(width: 38, height: 36)
+    #endif
+
     var body: some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 13, weight: isOn ? .semibold : .regular))
+                .font(.system(size: Self.symbolSize, weight: isOn ? .semibold : .regular))
                 .foregroundStyle(isOn ? Color.appAccent : Color.primary.opacity(0.8))
-                .frame(width: 28, height: 24)
+                .frame(width: Self.size.width, height: Self.size.height)
                 .background(isOn ? Color.appAccent.opacity(0.16) : isHovering ? Color.primary.opacity(0.055) : .clear, in: RoundedRectangle(cornerRadius: 6))
                 .contentShape(RoundedRectangle(cornerRadius: 6))
         }

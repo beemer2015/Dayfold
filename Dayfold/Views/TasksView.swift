@@ -10,6 +10,7 @@ enum TaskFilter: Hashable {
 struct TasksView: View {
     @Environment(PlannerStore.self) private var store
     let filter: TaskFilter
+    @Environment(\.isPhoneLayout) private var isPhone
     @State private var showCompleted = false
 
     private var folderID: String? {
@@ -44,16 +45,18 @@ struct TasksView: View {
                     title: title,
                     subtitle: tasks.isEmpty ? "Nothing here yet" : openCount == 0 ? "All done" : "\(openCount) open"
                 )
-                QuickEntryField(
-                    placeholder: "Add a task — try “Call the bank tomorrow !high”",
-                    forceKind: .task,
-                    folderID: folderID
-                )
+                if !isPhone {
+                    QuickEntryField(
+                        placeholder: "Add a task — try “Call the bank tomorrow !high”",
+                        forceKind: .task,
+                        folderID: folderID
+                    )
+                }
 
                 if groups.isEmpty {
                     ContentUnavailableView(
                         "No Tasks", systemImage: "checklist",
-                        description: Text("Type one in the box above and press Return.")
+                        description: Text(isPhone ? "Add one with the bar below." : "Type one in the box above and press Return.")
                     )
                     .frame(maxWidth: .infinity)
                     .padding(.top, 30)
@@ -68,12 +71,13 @@ struct TasksView: View {
                     }
                 }
             }
-            .padding(28)
+            .screenPadding()
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
             // Tasks glide between groups when their date or state changes.
             .animation(.smooth(duration: 0.3), value: groups)
         }
+        .swipeableRows()
         .followsSelectedTask()
     }
 
@@ -94,9 +98,14 @@ struct TasksView: View {
             .buttonStyle(.plain)
 
             if showCompleted {
-                VStack(alignment: .leading, spacing: 2) {
+                let rows = VStack(alignment: .leading, spacing: 2) {
                     ForEach(group.tasks) { TaskRow(task: $0, showFolder: folderID == nil) }
                 }
+                #if os(iOS)
+                rows.padding(.vertical, 5).cardBackground()
+                #else
+                rows
+                #endif
             }
         }
     }
@@ -109,6 +118,9 @@ struct TaskDetailView: View {
     @State private var draft: PlannerTask
     @State private var newSubtask = ""
     @State private var newTag = ""
+    #if os(iOS)
+    @FocusState private var titleFocused: Bool
+    #endif
 
     init(task: PlannerTask) {
         _draft = State(initialValue: task)
@@ -131,6 +143,16 @@ struct TaskDetailView: View {
                         .textFieldStyle(.plain)
                         .font(.title3.weight(.semibold))
                         .labelsHidden()
+                        #if os(iOS)
+                        .focused($titleFocused)
+                        .submitLabel(.done)
+                        .onChange(of: draft.title) { _, title in
+                            // Return in a field that wraps types a new line on iOS; here it means done.
+                            guard title.contains("\n") else { return }
+                            draft.title = title.replacingOccurrences(of: "\n", with: "")
+                            titleFocused = false
+                        }
+                        #endif
                 }
                 TaskNotesEditor(text: $draft.notes)
             }
@@ -224,11 +246,13 @@ struct TaskDetailView: View {
                     store.deleteTask(id)
                 }
             } footer: {
+                #if os(macOS)
                 Text("↑ ↓ move between tasks · Space ticks off · Esc closes")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .center)
                     .padding(.top, 6)
+                #endif
             }
         }
         .formStyle(.grouped)

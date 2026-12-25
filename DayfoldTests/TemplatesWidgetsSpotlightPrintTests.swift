@@ -147,6 +147,7 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
 
     // MARK: Widgets
 
+    #if os(macOS) // The widgets are only on the Mac so far.
     func testSnapshotCarriesHabitsAndWhatComesAfterToday() {
         let store = makeStore(SampleData.make())
         let now = at(today, 12)
@@ -165,6 +166,7 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertEqual(coming.map(\.start), coming.map(\.start).sorted())
         XCTAssertTrue(coming.allSatisfy { $0.end > now && !$0.isAllDay })
     }
+    #endif
 
     func testTickingAHabitInTheWidgetUpdatesItsCountAndStreak() {
         var snapshot = WidgetSnapshot(day: today, habitsDone: 1, habitsTotal: 2, habits: [
@@ -191,6 +193,7 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertEqual(old.comingUp(after: today), [])
     }
 
+    #if os(macOS) // The widgets are only on the Mac so far.
     func testHabitRequestsFromTheWidgetReachThePlanner() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("habit-toggle-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -215,6 +218,7 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         WidgetHabitToggle.clear(at: url)
         XCTAssertEqual(WidgetHabitToggle.pending(at: url), [])
     }
+    #endif
 
     func testCountdownReadsLikeAPersonWouldSayIt() {
         let now = at(today, 10)
@@ -499,6 +503,7 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertTrue(PrintPlan.make(day: day, events: [], tasks: []).isEmpty)
     }
 
+    #if os(macOS) // Only the Mac prints.
     func testEachKindOfPageBecomesAOnePagePDF() throws {
         let store = makeStore(SampleData.make())
         let size = CGSize(width: 612, height: 792)
@@ -512,4 +517,5 @@ final class TemplatesWidgetsSpotlightPrintTests: XCTestCase {
         XCTAssertTrue(PrintRenderer.fileName(.week, date: Date()).hasPrefix("Dayfold Week Plan 20"))
         XCTAssertTrue(PrintRenderer.fileName(.week, date: Date()).hasSuffix(".pdf"))
     }
+    #endif
 }

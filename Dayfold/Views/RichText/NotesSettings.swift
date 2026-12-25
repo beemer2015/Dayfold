@@ -6,13 +6,16 @@ struct NotesSettingsSection: View {
     @AppStorage(NoteFormat.defaultsKey) private var notesDefaultFormat = NoteFormat.rich.rawValue
 
     var body: some View {
-        Section("Notes") {
+        ExplainedSection(title: "Notes", explanation: Self.explanation) {
             Picker("New notes start as", selection: $notesDefaultFormat) {
                 ForEach(NoteFormat.allCases) { Text($0.label).tag($0.rawValue) }
             }
-            Text("Every note can be shown as rich text or as Markdown from its header, and converted there.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
         }
     }
+
+    #if os(macOS)
+    private static let explanation = "Every note can be shown as rich text or as Markdown from its header, and converted there."
+    #else
+    private static let explanation = "Every note can be shown as rich text or as Markdown from its ••• menu, and converted."
+    #endif
 }

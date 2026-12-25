@@ -44,7 +44,7 @@ struct RepeatPicker: View {
             Divider()
             Text("Custom…").tag(Choice.customize)
         }
-        .popover(isPresented: $isEditing, arrowEdge: .trailing) {
+        .popover(isPresented: $isEditing, arrowEdge: Edge.popoverSide(.trailing)) {
             RepeatRuleEditor(rule: rule, start: start) { picked in
                 rule = picked
                 isEditing = false
@@ -106,6 +106,9 @@ struct RepeatRuleEditor: View {
                     .labelsHidden()
                     .multilineTextAlignment(.trailing)
                     .frame(width: 40)
+                    #if os(iOS)
+                    .keyboardType(.numberPad)
+                    #endif
                     .onChange(of: interval) { _, value in
                         if value < 1 { interval = 1 } else if value > 99 { interval = 99 }
                     }
@@ -135,7 +138,7 @@ struct RepeatRuleEditor: View {
             }
         }
         .padding(16)
-        .frame(width: 300)
+        .popoverSize(width: 300)
     }
 
     private var weekdayButtons: some View {
@@ -166,7 +169,9 @@ struct RepeatRuleEditor: View {
                 Text(start.map { "On day \(calendar.component(.day, from: $0))" } ?? "On the same date").tag(false)
                 Text("On a day of the week").tag(true)
             }
+            #if os(macOS)
             .pickerStyle(.radioGroup)
+            #endif
             .labelsHidden()
             if byWeekday {
                 HStack(spacing: 6) {

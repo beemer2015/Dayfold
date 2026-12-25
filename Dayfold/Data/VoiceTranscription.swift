@@ -12,8 +12,8 @@ struct TranscriptionFailure: LocalizedError, Equatable {
 
     var errorDescription: String? {
         switch reason {
-        case .unsupportedLanguage: "Transcription isn't available in this Mac's language."
-        case .needsDownload: "The speech model for this Mac's language isn't installed yet."
+        case .unsupportedLanguage: "Transcription isn't available in \(DeviceText.anywhere)'s language."
+        case .needsDownload: "The speech model for \(DeviceText.anywhere)'s language isn't installed yet."
         case .unreadableFile: "The recording couldn't be read."
         }
     }

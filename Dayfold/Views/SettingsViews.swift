@@ -1,73 +1,5 @@
 import SwiftUI
 
-/// First-run choice of where events and tasks live.
-struct OnboardingView: View {
-    @Environment(PlannerStore.self) private var store
-
-    var body: some View {
-        VStack(spacing: 18) {
-            Image("MenuBarIcon")
-                .resizable()
-                .scaledToFit()
-                .frame(width: 64, height: 64)
-                .foregroundStyle(.tint)
-            Text("Welcome to Dayfold").font(.title.weight(.bold))
-            Text("Your calendar, tasks, habits and notes in one place. Where should your events and tasks live?")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            VStack(spacing: 10) {
-                choice(
-                    title: "Use Apple Calendar and Reminders",
-                    detail: "Dayfold shows what's already there and syncs every change back, so your iPhone and Watch stay up to date.",
-                    symbol: "calendar.badge.checkmark"
-                ) {
-                    Task { await store.connectApple() }
-                }
-                choice(
-                    title: "Keep everything on this Mac",
-                    detail: "Events and tasks are stored only in Dayfold. You can connect Apple's apps later in Settings.",
-                    symbol: "internaldrive"
-                ) {
-                    store.useLocal()
-                }
-            }
-            .disabled(store.isConnecting)
-
-            if store.isConnecting { ProgressView().controlSize(.small) }
-            Text("Notes and habits are always stored on this Mac.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .padding(28)
-        .frame(width: 480)
-        .interactiveDismissDisabled()
-    }
-
-    private func choice(title: String, detail: String, symbol: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(alignment: .top, spacing: 12) {
-                Image(systemName: symbol).font(.title2).foregroundStyle(.tint).frame(width: 32)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.headline)
-                    Text(detail)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .cardBackground(cornerRadius: 12)
-            .contentShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 /// The tabs of the Settings window. A feature that needs settings adds a case here and one `Tab` below.
 enum SettingsTab: Hashable {
     case general, appearance, notifications, data
@@ -185,61 +117,11 @@ struct GeneralSettingsPane: View {
 }
 
 struct AppearanceSettingsPane: View {
-    @AppStorage("appearance") private var appearance = "system"
-    @AppStorage(AccentChoice.defaultsKey) private var accent = AccentChoice.standard.rawValue
-    @AppStorage(RowDensity.defaultsKey) private var density = RowDensity.comfortable
-
     var body: some View {
-        Form {
-            Section("Theme") {
-                Picker("Theme", selection: $appearance) {
-                    Text("Match System").tag("system")
-                    Text("Light").tag("light")
-                    Text("Dark").tag("dark")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            Section("Accent colour") {
-                HStack(spacing: 10) {
-                    ForEach(AccentChoice.allCases) { choice in
-                        Button {
-                            accent = choice.rawValue
-                        } label: {
-                            Circle()
-                                .fill(choice.color)
-                                .frame(width: 24, height: 24)
-                                .overlay {
-                                    if accent == choice.rawValue {
-                                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(.white)
-                                    }
-                                }
-                                .overlay(Circle().strokeBorder(Color.primary.opacity(accent == choice.rawValue ? 0.35 : 0), lineWidth: 2).padding(-4))
-                        }
-                        .buttonStyle(.plain)
-                        .help(choice.label)
-                        .accessibilityLabel(choice.label)
-                        .accessibilityAddTraits(accent == choice.rawValue ? .isSelected : [])
-                    }
-                }
-                .padding(.vertical, 4)
-                Text("Used for highlights, ticks and buttons. Folders and calendars keep their own colours.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            Section("Lists") {
-                Picker("Row spacing", selection: $density) {
-                    ForEach(RowDensity.allCases) { Text($0.label).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                Text("Compact fits more on screen: one line per row, with folders and tags tucked away.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .formStyle(.grouped)
-        .frame(width: 460)
-        .fixedSize(horizontal: false, vertical: true)
+        Form { AppearanceSettingsSections() }
+            .formStyle(.grouped)
+            .frame(width: 460)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
