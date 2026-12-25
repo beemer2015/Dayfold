@@ -77,6 +77,9 @@ final class PlannerStore {
     var mode: StorageMode?
     var errorMessage: String?
     var isConnecting = false
+    /// True from opening Dayfold until Reminders has answered for the first time: at once as a rule, after
+    /// some seconds if the phone has to start it up. Until then a task that is missing may not be gone.
+    var isAwaitingTasks = false
     var hiddenCalendarIDs: Set<String> = []
     var toast: Toast?
 
@@ -196,7 +199,18 @@ final class PlannerStore {
         persist()
     }
 
+    /// Waits until Apple's plans are in, for an action that may have opened Dayfold just to run.
+    /// False if they did not come in time.
+    func finishLoading(within seconds: Double = 20) async -> Bool {
+        let end = Date().addingTimeInterval(seconds)
+        while isAwaitingTasks, Date() < end, !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return !isAwaitingTasks
+    }
+
     private func showLocal() {
+        isAwaitingTasks = false
         let range = loadedRange ?? Self.window(around: Date())
         loadedRange = range
         events = Recurrence.expand(stash.events, in: range)
@@ -234,6 +248,7 @@ final class PlannerStore {
             }
             observers.append(active)
         }
+        isAwaitingTasks = true
         scheduleAppleReload(delay: 0)
     }
 
@@ -254,7 +269,8 @@ final class PlannerStore {
         folders = apple.folders()
         events = apple.events(in: range)
         var loaded = await apple.tasks()
-        guard isApple, !Task.isCancelled else { return }
+        // Cancelled means a newer load is on its way, but the first answer is still better than none.
+        guard isApple, !Task.isCancelled || isAwaitingTasks else { return }
         for index in loaded.indices {
             if let meta = taskMeta[loaded[index].id] {
                 loaded[index].tags = meta.tags
@@ -263,12 +279,17 @@ final class PlannerStore {
             }
         }
         if tasks != loaded { tasks = loaded }
+        if isAwaitingTasks { isAwaitingTasks = false }
+        #if os(macOS)
         await addMissingReminderAlertsOnce()
+        #endif
     }
 
+    #if os(macOS)
     /// Reminders given a time in Dayfold before it wrote alerts have none, so they never spoke up on
     /// the phone. The first time they are loaded, each one still ahead is given its alert. Once only,
-    /// and only for the person's real plans.
+    /// and only for the person's real plans. Not on an iPhone or iPad: no Dayfold there ever left an
+    /// alert out, so one that is missing was taken off on purpose or belongs to another app.
     private func addMissingReminderAlertsOnce() async {
         let defaults = UserDefaults.standard
         guard fileURL != nil, !defaults.bool(forKey: EventKitSource.backfillKey) else { return }
@@ -280,6 +301,7 @@ final class PlannerStore {
             symbol: "bell.badge"
         )
     }
+    #endif
 
     /// Widens the loaded event window when the calendar moves near its edge.
     func ensureEventsLoaded(around date: Date) {

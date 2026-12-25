@@ -101,9 +101,7 @@ final class NotificationCoordinator {
                 MainActor.assumeIsolated { self?.scheduleSync() }
             })
         }
-        // Reminders and Calendar load a moment after launch; planning before they arrive would briefly
-        // withdraw every pending alert. The store's own change then re-arms this with the short delay.
-        scheduleSync(delay: store.mode == .apple ? 2_000 : 0)
+        scheduleSync(delay: 0)
     }
 
     // MARK: Settings
@@ -142,6 +140,7 @@ final class NotificationCoordinator {
     private func observeStore() {
         withObservationTracking {
             _ = store.tasks
+            _ = store.isAwaitingTasks
             _ = store.events
             _ = store.habits
             _ = store.mode
@@ -180,6 +179,9 @@ final class NotificationCoordinator {
     private func performSync() async {
         guard let client else { return }
         permission = await client.permission()
+        // Planning before Reminders has answered would withdraw the alert of every task, and a phone may
+        // put Dayfold to sleep before they are back. Its answer sets off the next pass.
+        guard !store.isAwaitingTasks else { return }
         // In Apple mode the store shows nothing (or the plans stored on this Mac) until Reminders has
         // answered, so a task that is missing there is not proof that it is gone.
         let missingMeansGone = store.mode != .apple
@@ -255,11 +257,12 @@ final class NotificationCoordinator {
     private func waitForTask(_ id: String) async -> PlannerTask? {
         if let task = store.task(id) { return task }
         guard store.mode == .apple else { return nil }
+        _ = await store.finishLoading()
         for _ in 0..<20 {
-            try? await Task.sleep(for: .milliseconds(250))
             if let task = store.task(id) { return task }
+            try? await Task.sleep(for: .milliseconds(250))
         }
-        return nil
+        return store.task(id)
     }
 
     private func waitForEvent(_ id: String) async -> Bool {

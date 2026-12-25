@@ -615,6 +615,71 @@ final class NotificationCoordinatorTests: XCTestCase {
         await coordinator.handle(action: NotificationPlanner.completeAction, userInfo: ["taskID": "missing"])
     }
 
+    func testAlertsAreLeftAloneUntilRemindersHasAnswered() async throws {
+        let (store, coordinator, client) = make()
+        let fake = try XCTUnwrap(client)
+        let task = try addTask("Book train tickets", to: store, hoursFromNow: 2)
+        await coordinator.sync()
+        XCTAssertEqual(Array(fake.pending.keys), ["dayfold.task.\(task.id)"])
+
+        // Dayfold was just opened: the list is empty only because nothing has arrived yet.
+        store.isAwaitingTasks = true
+        store.tasks = []
+        await coordinator.sync()
+        XCTAssertEqual(Array(fake.pending.keys), ["dayfold.task.\(task.id)"])
+
+        // The answer is that there are no tasks, and that alone sets off the next pass.
+        store.isAwaitingTasks = false
+        for _ in 0..<40 where !fake.pending.isEmpty {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        XCTAssertTrue(fake.pending.isEmpty)
+    }
+
+    func testCompleteWaitsForRemindersToAnswer() async throws {
+        let (store, coordinator, client) = make()
+        let task = try addTask("Book train tickets", to: store, hoursFromNow: 2)
+        let tasks = store.tasks
+        store.mode = .apple
+        store.isAwaitingTasks = true
+        store.tasks = []
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            store.tasks = tasks
+            store.isAwaitingTasks = false
+        }
+        await client?.onResponse?(NotificationPlanner.completeAction, ["kind": "taskDue", "taskID": task.id])
+        XCTAssertEqual(store.task(task.id)?.isDone, true)
+        _ = coordinator
+    }
+
+    func testAnActionThatOpenedDayfoldWaitsForThePlans() async {
+        let store = PlannerStore(fileURL: nil, seed: SavedState(mode: .local))
+        let isThere = await store.finishLoading()
+        XCTAssertTrue(isThere)
+
+        store.isAwaitingTasks = true
+        #if os(macOS)
+        XCTAssertFalse(store.showsLoading)
+        #else
+        XCTAssertTrue(store.showsLoading)
+        #endif
+        let isThereAtOnce = await store.finishLoading(within: 0.2)
+        XCTAssertFalse(isThereAtOnce)
+
+        Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            store.isAwaitingTasks = false
+        }
+        let isThereSoon = await store.finishLoading()
+        XCTAssertTrue(isThereSoon)
+
+        // Plans kept on the device itself are there from the start.
+        store.isAwaitingTasks = true
+        store.useLocal()
+        XCTAssertFalse(store.isAwaitingTasks)
+    }
+
     func testSnoozeActionReAlertsLaterAndLeavesTheTaskAlone() async throws {
         let (store, coordinator, client) = make()
         let fake = try XCTUnwrap(client)

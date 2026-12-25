@@ -67,6 +67,7 @@ final class SpotlightIndex {
         guard let store else { return }
         withObservationTracking {
             _ = store.tasks
+            _ = store.isAwaitingTasks
             _ = store.events
             _ = store.notes
             _ = store.folders
@@ -90,7 +91,8 @@ final class SpotlightIndex {
     }
 
     private func update() async {
-        guard let store, Self.isEnabled else { return }
+        // Not before Reminders has answered, or every task would drop out of Spotlight until it does.
+        guard let store, Self.isEnabled, !store.isAwaitingTasks else { return }
         let index = CSSearchableIndex.default()
         // Whatever an earlier run left behind is cleared once, so nothing stale lingers.
         if !hasCleared {

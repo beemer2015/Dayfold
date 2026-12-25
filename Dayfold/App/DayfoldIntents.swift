@@ -70,7 +70,8 @@ struct TodayInDayfoldIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog {
-        guard let store = IntentContext.store else { throw IntentProblem.notReady }
+        // Siri may have opened Dayfold just for this, and "no tasks left" must not mean "not loaded yet".
+        guard let store = IntentContext.store, await store.finishLoading() else { throw IntentProblem.notReady }
         let summary = TodaySummary.text(store: store, now: Date())
         return .result(value: summary, dialog: "\(summary)")
     }

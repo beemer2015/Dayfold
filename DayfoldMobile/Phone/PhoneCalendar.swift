@@ -346,7 +346,7 @@ private struct PhoneMonth: View {
         let count = events.count + tasks.count
         return ScrollView {
             PlannerSection(title: day.formatted(.dateTime.weekday(.wide).day().month(.wide)), count: count == 0 ? nil : count) {
-                if events.isEmpty, tasks.isEmpty { EmptyHint(text: "Nothing planned.") }
+                if events.isEmpty, tasks.isEmpty { EmptyHint(text: store.showsLoading ? "Loading…" : "Nothing planned.") }
                 ForEach(events) { EventRow(event: $0) }
                 ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
             }

@@ -43,7 +43,7 @@ struct TasksView: View {
             VStack(alignment: .leading, spacing: 22) {
                 ScreenHeader(
                     title: title,
-                    subtitle: tasks.isEmpty ? "Nothing here yet" : openCount == 0 ? "All done" : "\(openCount) open"
+                    subtitle: tasks.isEmpty ? (store.showsLoading ? "Loading…" : "Nothing here yet") : openCount == 0 ? "All done" : "\(openCount) open"
                 )
                 if !isPhone {
                     QuickEntryField(
@@ -53,7 +53,7 @@ struct TasksView: View {
                     )
                 }
 
-                if groups.isEmpty {
+                if groups.isEmpty, !store.showsLoading {
                     ContentUnavailableView(
                         "No Tasks", systemImage: "checklist",
                         description: Text(isPhone ? "Add one with the bar below." : "Type one in the box above and press Return.")

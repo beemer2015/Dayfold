@@ -63,7 +63,13 @@ final class EventKitSource {
         // up too. Calendar's own default alert is not applied to events another app creates. An event
         // that already exists keeps whatever alerts it has: they move with it.
         if existing == nil, !event.isAllDay, let lead = Self.newEventAlertLead() {
-            item.addAlarm(EKAlarm(relativeOffset: TimeInterval(-lead * 60)))
+            let alert = EKAlarm(relativeOffset: TimeInterval(-lead * 60))
+            #if os(macOS)
+            item.addAlarm(alert)
+            #else
+            // iOS does give a new event the default alert, so it would speak up twice: this one takes its place.
+            item.alarms = [alert]
+            #endif
         }
         try store.save(item, span: span, commit: true)
         return Self.mapEvent(item)

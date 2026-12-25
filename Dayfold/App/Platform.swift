@@ -166,6 +166,18 @@ extension EnvironmentValues {
     @Entry var isPhoneLayout = false
 }
 
+extension PlannerStore {
+    /// Whether an empty list of tasks should say it is still loading. An iPhone or iPad may have to start
+    /// Reminders up first; on a Mac it answers in an instant, so the words there stay as they are.
+    var showsLoading: Bool {
+        #if os(macOS)
+        false
+        #else
+        isAwaitingTasks
+        #endif
+    }
+}
+
 /// The margins of a full screen of content: roomy on the Mac and iPad, tighter on a phone.
 private struct ScreenPadding: ViewModifier {
     @Environment(\.isPhoneLayout) private var isPhone

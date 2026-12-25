@@ -57,7 +57,11 @@ struct TodayView: View {
 
                 PlannerSection(title: "Tasks", count: tasks.isEmpty ? nil : tasks.filter { !$0.isDone }.count) {
                     if tasks.isEmpty {
-                        EmptyHint(text: "No tasks due today.", symbol: "checkmark.circle")
+                        if store.showsLoading {
+                            EmptyHint(text: "Loading…")
+                        } else {
+                            EmptyHint(text: "No tasks due today.", symbol: "checkmark.circle")
+                        }
                     } else {
                         ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
                     }
@@ -106,7 +110,8 @@ private struct DaySummary: View {
         let habitsDone = store.habits.filter { $0.isDone(on: now) }.count
         let total = tasks.count + overdue.count + store.habits.count
         let done = doneTasks + habitsDone
-        let allDone = total > 0 && done == total
+        let isLoading = store.showsLoading
+        let allDone = total > 0 && done == total && !isLoading
 
         // Very large text needs the whole width, so the ring goes above it.
         let layout = textSize.isAccessibilitySize
@@ -138,8 +143,9 @@ private struct DaySummary: View {
             .dynamicTypeSize(...DynamicTypeSize.xxLarge)
             .animation(.spring(duration: 0.4, bounce: 0.4), value: allDone)
             .overlay { CelebrationBurst(trigger: celebrations).frame(width: 190, height: 190) }
-            .onChange(of: allDone) { _, isDone in
-                if isDone { celebrations += 1 }
+            // The ring filling up is worth celebrating; opening Dayfold on a day already done is not.
+            .onChange(of: [allDone, isLoading]) { old, new in
+                if new[0], !old[0], !old[1] { celebrations += 1 }
             }
             .help(allDone ? "Everything for today is done" : "\(done) of \(total) tasks and habits done today")
             .accessibilityElement(children: .ignore)
@@ -178,11 +184,16 @@ private struct DaySummary: View {
         return events.isEmpty ? "A clear calendar" : "Nothing more today"
     }
 
+    /// No tasks are known yet, which is not the same as none being left.
+    private var isWaiting: Bool { store.showsLoading && tasks.isEmpty && overdue.isEmpty }
+
     private func tasksTitle(open: Int) -> String {
-        open == 0 ? "No tasks left" : open == 1 ? "1 task left" : "\(open) tasks left"
+        if isWaiting { return "Tasks" }
+        return open == 0 ? "No tasks left" : open == 1 ? "1 task left" : "\(open) tasks left"
     }
 
     private func tasksDetail(open: [PlannerTask]) -> String {
+        if isWaiting { return "Loading…" }
         var parts: [String] = []
         let important = (open + overdue).filter { $0.priority == .high }
         if let first = important.first {
