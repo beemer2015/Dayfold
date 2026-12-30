@@ -4,11 +4,16 @@ struct TodayView: View {
     @Environment(PlannerStore.self) private var store
     @Environment(AppState.self) private var app
     @Environment(\.isPhoneLayout) private var isPhone
+    #if os(macOS)
+    /// The day in the order it happens, instead of events and tasks each in a list of their own.
+    @AppStorage("todayShowsTimeline") private var showsTimeline = false
+    @State private var isNarrow = false
+    #endif
 
     var body: some View {
         // Refresh once a minute so "Now" and "in 20 min" stay true.
         TimelineView(.everyMinute) { timeline in
-            content(now: timeline.date)
+            content(now: DebugClock.now ?? timeline.date)
         }
     }
 
@@ -21,17 +26,36 @@ struct TodayView: View {
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 ScreenHeader(title: "Today", subtitle: now.formatted(.dateTime.weekday(.wide).day().month(.wide))) {
+                    #if os(macOS)
+                    Picker("View", selection: $showsTimeline) {
+                        Text("List").tag(false)
+                        Text("Timeline").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("See today as a list, or in the order it happens")
+                    #endif
                     Button {
                         app.showDayPlan = true
                     } label: {
+                        #if os(macOS)
+                        // With a task open beside it in a small window, the page has no room for the words.
+                        if isNarrow { Image(systemName: "wand.and.stars") } else { Label("Plan My Day", systemImage: "wand.and.stars") }
+                        #else
                         Label("Plan My Day", systemImage: "wand.and.stars")
+                        #endif
                     }
+                    .accessibilityLabel("Plan My Day")
                     .help("Find room on the calendar for today's tasks. You see the plan before anything changes.")
                     #if os(iOS)
                     if isPhone { PhoneMoreMenu() }
                     #endif
                 }
                 DaySummary(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
+                #if os(macOS)
+                DayLoadCard(now: now).padding(.top, -10)
+                #endif
                 if !isPhone {
                     QuickEntryField(
                         placeholder: "Add a task or event — try “Lunch with Maya 12:30 for 1h”",
@@ -39,33 +63,15 @@ struct TodayView: View {
                     )
                 }
 
-                if !overdue.isEmpty {
-                    PlannerSection(title: "Overdue", count: overdue.count, tint: .red) {
-                        ForEach(overdue) { TaskRow(task: $0) }
-                    }
+                #if os(macOS)
+                if showsTimeline {
+                    TodayTimeline(now: now, events: events, tasks: tasks, overdue: overdue)
+                } else {
+                    lists(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
                 }
-
-                PlannerSection(title: "Schedule", count: events.isEmpty ? nil : events.count) {
-                    if events.isEmpty {
-                        EmptyHint(text: "Nothing on the calendar today.", symbol: "calendar")
-                    } else {
-                        ForEach(events) { event in
-                            TimelineEventRow(event: event, now: now, isNext: event.id == nextEvent?.id)
-                        }
-                    }
-                }
-
-                PlannerSection(title: "Tasks", count: tasks.isEmpty ? nil : tasks.filter { !$0.isDone }.count) {
-                    if tasks.isEmpty {
-                        if store.showsLoading {
-                            EmptyHint(text: "Loading…")
-                        } else {
-                            EmptyHint(text: "No tasks due today.", symbol: "checkmark.circle")
-                        }
-                    } else {
-                        ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
-                    }
-                }
+                #else
+                lists(now: now, events: events, tasks: tasks, overdue: overdue, nextEvent: nextEvent)
+                #endif
 
                 if !store.habits.isEmpty {
                     PlannerSection(title: "Habits", usesCard: false) {
@@ -76,6 +82,9 @@ struct TodayView: View {
                     }
                 }
             }
+            #if os(macOS)
+            .onGeometryChange(for: Bool.self) { $0.size.width < 500 } action: { isNarrow = $0 }
+            #endif
             .screenPadding()
             .frame(maxWidth: 860, alignment: .leading)
             .frame(maxWidth: .infinity)
@@ -86,6 +95,40 @@ struct TodayView: View {
         }
         .swipeableRows()
         .followsSelectedTask()
+    }
+
+    /// What is overdue, then the day's events and tasks, each in a list of their own.
+    @ViewBuilder
+    private func lists(
+        now: Date, events: [PlannerEvent], tasks: [PlannerTask], overdue: [PlannerTask], nextEvent: PlannerEvent?
+    ) -> some View {
+        if !overdue.isEmpty {
+            PlannerSection(title: "Overdue", count: overdue.count, tint: .red) {
+                ForEach(overdue) { TaskRow(task: $0) }
+            }
+        }
+
+        PlannerSection(title: "Schedule", count: events.isEmpty ? nil : events.count) {
+            if events.isEmpty {
+                EmptyHint(text: "Nothing on the calendar today.", symbol: "calendar")
+            } else {
+                ForEach(events) { event in
+                    TimelineEventRow(event: event, now: now, isNext: event.id == nextEvent?.id)
+                }
+            }
+        }
+
+        PlannerSection(title: "Tasks", count: tasks.isEmpty ? nil : tasks.filter { !$0.isDone }.count) {
+            if tasks.isEmpty {
+                if store.showsLoading {
+                    EmptyHint(text: "Loading…")
+                } else {
+                    EmptyHint(text: "No tasks due today.", symbol: "checkmark.circle")
+                }
+            } else {
+                ForEach(tasks) { TaskRow(task: $0, showDue: $0.hasTime) }
+            }
+        }
     }
 }
 

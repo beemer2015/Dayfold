@@ -76,6 +76,7 @@
 				Data/WidgetFeed.swift,
 				Dayfold.entitlements,
 				Views/AppleNotesImportSheet.swift,
+				Views/DayLoadCard.swift,
 				Views/MenuBarView.swift,
 				Views/PrintViews.swift,
 				Views/RichText/RichTextEditor.swift,
@@ -83,6 +84,7 @@
 				Views/RichText/RichTextView.swift,
 				Views/RootView.swift,
 				Views/SettingsViews.swift,
+				Views/TodayTimeline.swift,
 			);
 			target = DF0000000000000000000090 /* DayfoldMobile */;
 		};

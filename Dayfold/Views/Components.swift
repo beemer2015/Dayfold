@@ -367,22 +367,35 @@ struct QuickEntryField: View {
     var folderID: String?
     /// Puts the cursor in the field as soon as it appears, so you can just start typing.
     var startsFocused = false
-    /// Whether the date, repeat, priority and list can be set with buttons under the field. Off where
-    /// there is no room for them, which leaves the plain summary of what was typed.
-    var showsDetails = true
+    /// Puts a bell in the field, to be reminded at a date and time. For the menu bar panel: what it
+    /// opens sits to the left of the field.
+    var showsReminder = false
 
+    @Environment(NotificationCoordinator.self) private var notifications: NotificationCoordinator?
     @State private var text = ""
     @State private var choices = EntryChoices()
+    @State private var showsReminderPicker = false
+    /// Said for a moment after a reminder was added: it may have gone to a day that is not on show.
+    @State private var confirmation: Confirmation?
     @FocusState private var isFocused: Bool
 
-    private var parsed: ParsedEntry {
+    private struct Confirmation: Equatable {
+        var id = UUID()
+        var text: String
+    }
+
+    /// The line as it reads, before any picks.
+    private var typed: ParsedEntry {
         var entry = QuickParser().parse(text)
         if let forceKind { entry.kind = forceKind }
         if entry.day == nil, let defaultDay { entry.day = defaultDay.startOfDay }
-        return choices.applied(to: entry)
+        return entry
     }
 
+    private var parsed: ParsedEntry { choices.applied(to: typed) }
+
     var body: some View {
+        let isEmpty = text.trimmingCharacters(in: .whitespaces).isEmpty
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
@@ -390,6 +403,7 @@ struct QuickEntryField: View {
                     .textFieldStyle(.plain)
                     .focused($isFocused)
                     .onSubmit(submit)
+                if showsReminder { bell }
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -398,25 +412,43 @@ struct QuickEntryField: View {
                 RoundedRectangle(cornerRadius: 10)
                     .strokeBorder(isFocused ? Color.appAccent : Color.hairline, lineWidth: 1)
             )
-            if !text.trimmingCharacters(in: .whitespaces).isEmpty {
-                if showsDetails {
-                    EntryDetailBar(
-                        entry: parsed, choices: $choices, defaultFolderID: folderID,
-                        onAdd: submit, onDone: { isFocused = true }
-                    )
+            .popover(isPresented: $showsReminderPicker, arrowEdge: Edge.popoverSide(.leading)) {
+                ReminderPicker(typed: typed, entry: parsed, choices: $choices) { showsReminderPicker = false }
+                    .plainPopover()
+            }
+            .onChange(of: showsReminderPicker) { _, isShown in
+                if !isShown { isFocused = true }
+            }
+            // A reminder can also be picked before anything is typed.
+            if !isEmpty || (showsReminder && parsed.isReminder) {
+                EntryDetailBar(
+                    entry: parsed, choices: $choices, defaultFolderID: folderID,
+                    onAdd: submit, onDone: { isFocused = true },
+                    onRemind: showsReminder ? { showsReminderPicker = true } : nil
+                )
+                .padding(.leading, 4)
+            } else if let confirmation {
+                Label(confirmation.text, systemImage: "bell")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.leading, 4)
-                } else {
-                    ParsePreview(entry: parsed).padding(.leading, 4)
-                }
+                    .transition(.opacity)
             }
         }
         .onChange(of: text) { _, new in
             // Picks belong to the line they were made for: clearing it clears them.
-            if new.trimmingCharacters(in: .whitespaces).isEmpty { choices = EntryChoices() }
+            if new.trimmingCharacters(in: .whitespaces).isEmpty { choices = EntryChoices() } else { confirmation = nil }
+        }
+        .task(id: confirmation) {
+            guard confirmation != nil else { return }
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            withAnimation { confirmation = nil }
         }
         .onAppear {
             #if DEBUG
-            if showsDetails, let seed = DebugScenes.entryText {
+            if let seed = DebugScenes.entryText {
                 text = seed
                 choices = DebugScenes.entryChoices
             }
@@ -430,9 +462,27 @@ struct QuickEntryField: View {
         }
     }
 
+    private var bell: some View {
+        let isSet = parsed.isReminder
+        return Button {
+            showsReminderPicker = true
+        } label: {
+            Image(systemName: isSet ? "bell.fill" : "bell")
+                .foregroundStyle(isSet ? Color.appAccent : .secondary)
+                .touchTarget(6)
+        }
+        .buttonStyle(.plain)
+        .help("Remind me at a date and time")
+        .accessibilityLabel("Remind me")
+    }
+
     private func submit() {
-        guard store.add(parsed, folderID: choices.folderID ?? folderID) != nil else { return }
+        let entry = parsed
+        guard store.add(entry, folderID: choices.folderID ?? folderID) != nil else { return }
         text = ""
         choices = EntryChoices()
+        guard showsReminder else { return }
+        let said = entry.reminderConfirmation(isHeard: notifications?.speaksUpForTasks(in: store.mode) ?? true)
+        withAnimation { confirmation = said.map { Confirmation(text: $0) } }
     }
 }

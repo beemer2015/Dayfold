@@ -14,6 +14,10 @@ struct EntryChoices: Equatable {
     var priority: Priority?
     /// The list a task goes to.
     var folderID: String?
+    /// Set when a reminder is asked for: whatever the line reads like, it becomes a task that alerts.
+    var kind: ParsedEntry.Kind?
+    /// How early it alerts, in minutes. `.some(nil)` is a picked "at the time".
+    var alertBefore: Int??
 
     var isEmpty: Bool { self == EntryChoices() }
 
@@ -30,6 +34,8 @@ struct EntryChoices: Equatable {
         }
         if let repeatRule { entry.repeatRule = repeatRule }
         if let priority { entry.priority = priority }
+        if let kind { entry.kind = kind }
+        if let alertBefore { entry.alertBefore = alertBefore }
         return entry
     }
 

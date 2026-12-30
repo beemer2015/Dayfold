@@ -52,12 +52,12 @@ struct TaskRow: View {
                 .tint(.green)
         }
         .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive, action: delete)
-            Button("Tomorrow", systemImage: "arrow.turn.up.right") { setDue(Date().startOfDay.addingDays(1)) }
+            Button("Delete", systemImage: "trash", role: .destructive) { app.delete(task, from: store) }
+            Button("Tomorrow", systemImage: "arrow.turn.up.right") { store.moveTask(task.id, to: Date().startOfDay.addingDays(1)) }
                 .tint(.orange)
         }
         #endif
-        .contextMenu { menu }
+        .contextMenu { TaskRowMenu(task: task) }
         .id(task.id)
         .preference(key: TaskOrderKey.self, value: [task.id])
     }
@@ -126,63 +126,50 @@ struct TaskRow: View {
             }
         }
     }
+}
 
-    @ViewBuilder
-    private var menu: some View {
+/// What a right-click on a task offers, the same wherever it is listed.
+struct TaskRowMenu: View {
+    @Environment(PlannerStore.self) private var store
+    @Environment(AppState.self) private var app
+    let task: PlannerTask
+
+    var body: some View {
         Button(task.isDone ? "Mark as Not Done" : "Mark as Done") { store.toggleTask(task.id) }
         FocusMenu(task: task)
         Menu("Due") {
-            Button("Today") { setDue(Date().startOfDay) }
-            Button("Tomorrow") { setDue(Date().startOfDay.addingDays(1)) }
-            Button("Next Week") { setDue(Date().startOfDay.addingDays(7)) }
-            Button("No Date") { setDue(nil) }
+            Button("Today") { store.moveTask(task.id, to: Date().startOfDay) }
+            Button("Tomorrow") { store.moveTask(task.id, to: Date().startOfDay.addingDays(1)) }
+            Button("Next Week") { store.moveTask(task.id, to: Date().startOfDay.addingDays(7)) }
+            Button("No Date") { store.moveTask(task.id, to: nil) }
         }
         Menu("Priority") {
             ForEach(Priority.allCases) { priority in
-                Button(priority.label) {
-                    var copy = task
-                    copy.priority = priority
-                    store.saveTask(copy)
-                }
+                Button(priority.label) { change { $0.priority = priority } }
             }
         }
         Menu("Estimate") {
             ForEach(PlannerTask.estimateChoices, id: \.self) { minutes in
-                Button(DayText.duration(minutes: minutes)) { setEstimate(minutes) }
+                Button(DayText.duration(minutes: minutes)) { change { $0.estimate = minutes } }
             }
             Divider()
-            Button("None") { setEstimate(nil) }
+            Button("None") { change { $0.estimate = nil } }
         }
         Menu("Move to") {
             ForEach(store.folders) { folder in
-                Button(folder.name) {
-                    var copy = task
-                    copy.folderID = folder.id
-                    store.saveTask(copy)
-                }
+                Button(folder.name) { change { $0.folderID = folder.id } }
             }
         }
         Button("Save as Template") {
             if let template = store.saveAsTemplate([task], name: task.title) { app.openTemplates(template.id) }
         }
         Divider()
-        Button("Delete", role: .destructive, action: delete)
+        Button("Delete", role: .destructive) { app.delete(task, from: store) }
     }
 
-    private func delete() {
-        if app.selectedTaskID == task.id { app.selectedTaskID = nil }
-        store.deleteTask(task.id)
-    }
-
-    private func setEstimate(_ minutes: Int?) {
+    private func change(_ edit: (inout PlannerTask) -> Void) {
         var copy = task
-        copy.estimate = minutes
-        store.saveTask(copy)
-    }
-
-    private func setDue(_ date: Date?) {
-        var copy = task
-        copy.move(to: date)
+        edit(&copy)
         store.saveTask(copy)
     }
 }

@@ -134,6 +134,7 @@ struct DayfoldApp: App {
             MenuBarView()
                 .environment(store)
                 .environment(app)
+                .environment(notifications)
                 .environment(voice)
                 .environment(focus)
                 .appAccentTint()

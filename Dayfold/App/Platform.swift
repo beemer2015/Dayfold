@@ -266,6 +266,17 @@ extension View {
         #endif
     }
 
+    /// Gives a popover that opens beside the menu bar panel a plain background. It lies over whatever
+    /// other apps show there, and the usual glass takes on so much of that that its text can get lost.
+    @ViewBuilder
+    func plainPopover(_ isPlain: Bool = true) -> some View {
+        #if os(macOS)
+        if isPlain { presentationBackground(Color(nsColor: .windowBackgroundColor)) } else { self }
+        #else
+        self
+        #endif
+    }
+
     /// Lets the rows inside be swiped sideways for their actions. From iOS 27; before that the same
     /// actions are in the menu that a touch-and-hold brings up.
     @ViewBuilder

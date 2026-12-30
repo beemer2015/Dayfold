@@ -13,6 +13,8 @@ struct EntryDetailBar: View {
     var onAdd: () -> Void
     /// Called when the date popover closes, to hand the cursor back to the text field.
     var onDone: () -> Void = {}
+    /// Opens the reminder of the menu bar panel's field. With it, a task's time shows as a bell.
+    var onRemind: (() -> Void)?
 
     @State private var showsWhen = false
     @State private var showsCustomRepeat = false
@@ -22,7 +24,13 @@ struct EntryDetailBar: View {
         FlowLayout(spacing: 6) {
             Chip(text: entry.kind.label, systemImage: entry.kind.symbol, color: .appAccent)
             if entry.kind != .note {
-                whenButton
+                if let onRemind, entry.kind == .task {
+                    // A task's time is when it alerts. Until it has one, its day keeps a button of its own.
+                    if entry.minutes == nil || showsWhen { whenButton }
+                    if !showsWhen { reminderButton(action: onRemind) }
+                } else {
+                    whenButton
+                }
                 repeatMenu
             }
             if entry.kind == .task {
@@ -47,6 +55,8 @@ struct EntryDetailBar: View {
                 }
                 .buttonStyle(.plain)
                 .touchTarget(4)
+                // In the panel a reminder can be picked before there is anything to be reminded of.
+                .disabled(isInPanel && entry.title.isEmpty)
                 .help("Add it (Return)")
             }
         }
@@ -56,6 +66,9 @@ struct EntryDetailBar: View {
             #endif
         }
     }
+
+    /// In the menu bar panel popovers open beside it, so the line being typed stays in view.
+    private var isInPanel: Bool { onRemind != nil }
 
     // MARK: Date and time
 
@@ -74,10 +87,24 @@ struct EntryDetailBar: View {
         .buttonStyle(.plain)
         .touchTarget(4)
         .help("Set the date and time")
-        .popover(isPresented: $showsWhen, arrowEdge: Edge.popoverSide(.bottom)) { whenPopover }
+        .popover(isPresented: $showsWhen, arrowEdge: Edge.popoverSide(isInPanel ? .leading : .bottom)) {
+            whenPopover.plainPopover(isInPanel)
+        }
         .onChange(of: showsWhen) { _, isShown in
             if !isShown { onDone() }
         }
+    }
+
+    private func reminderButton(action: @escaping () -> Void) -> some View {
+        let isSet = entry.isReminder, isSilent = entry.alertHasPassed(now: DebugClock.now ?? Date())
+        var text = isSet ? whenText : "Remind me"
+        if isSet, let early = entry.alertBefore { text += " · \(PlannerTask.alertLabel(early))" }
+        return Button(action: action) {
+            pill(text, systemImage: isSilent ? "bell.slash.fill" : isSet ? "bell.fill" : "bell", isSet: isSet, color: isSilent ? .orange : .appAccent)
+        }
+        .buttonStyle(.plain)
+        .touchTarget(4)
+        .help(isSilent ? "That moment has passed, so no alert will come" : "Choose when to be reminded")
     }
 
     private var whenPopover: some View {
@@ -148,13 +175,14 @@ struct EntryDetailBar: View {
         }
         .pillMenu(isSet: entry.repeatRule != nil)
         .help("Repeat it")
-        .popover(isPresented: $showsCustomRepeat, arrowEdge: Edge.popoverSide(.bottom)) {
+        .popover(isPresented: $showsCustomRepeat, arrowEdge: Edge.popoverSide(isInPanel ? .leading : .bottom)) {
             RepeatRuleEditor(rule: entry.repeatRule, start: entry.day ?? Date().startOfDay) { rule in
                 choices.repeatRule = .some(rule)
                 showsCustomRepeat = false
             } cancel: {
                 showsCustomRepeat = false
             }
+            .plainPopover(isInPanel)
         }
         .onChange(of: showsCustomRepeat) { _, isShown in
             if !isShown { onDone() }
@@ -195,10 +223,10 @@ struct EntryDetailBar: View {
         .help("Choose the list")
     }
 
-    private func pill(_ text: String, systemImage: String, isSet: Bool) -> some View {
+    private func pill(_ text: String, systemImage: String, isSet: Bool, color: Color = .appAccent) -> some View {
         Label(text, systemImage: systemImage)
             .labelStyle(.titleAndIcon)
-            .modifier(PillShape(isSet: isSet, color: .appAccent))
+            .modifier(PillShape(isSet: isSet, color: color))
     }
 }
 

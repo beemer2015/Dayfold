@@ -47,6 +47,33 @@ extension PlannerStore {
         return DayPlanner.plan(tasks: chosen, busy: busyTimes(on: day, excluding: taskIDs), window: window)
     }
 
+    /// Gives one task a time, or another one than it had. Undo puts it back as it was.
+    func setTime(_ start: Date, for id: String) {
+        guard let original = task(id) else { return }
+        var moved = original
+        moved.due = start
+        moved.hasTime = true
+        guard saveTask(moved) != nil else { return }
+        let day = DayText.relative(start)
+        let when = switch day {
+        case "Today": DayText.time(start)
+        case "Tomorrow": "tomorrow at \(DayText.time(start))"
+        default: "\(day) at \(DayText.time(start))"
+        }
+        // The later times of one that repeats go by this one, so that is worth a word.
+        let repeats = original.repeatRule == nil ? "" : " from now on"
+        announce("Set for \(when)\(repeats): “\(original.title)”", symbol: "clock") { [weak self] in
+            self?.saveTask(original)
+        }
+    }
+
+    /// Moves a task to another day; one with a time keeps it.
+    func moveTask(_ id: String, to day: Date?) {
+        guard var task = task(id) else { return }
+        task.move(to: day)
+        saveTask(task)
+    }
+
     /// Gives each planned task its time. One Undo puts them all back as they were.
     func apply(_ plan: DayPlanner.Plan) {
         var originals: [PlannerTask] = []

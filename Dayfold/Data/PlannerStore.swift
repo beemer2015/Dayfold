@@ -740,6 +740,7 @@ final class PlannerStore {
             var task = PlannerTask(title: title, folderID: folderID ?? matched?.id ?? defaultFolderID)
             task.due = entry.start()
             task.hasTime = entry.day != nil && entry.minutes != nil
+            if task.hasTime { task.alertBefore = entry.alertBefore }
             if let rule = entry.repeatRule {
                 // Something that repeats needs a day to repeat from.
                 task.repeatRule = rule

@@ -28,6 +28,8 @@ struct ParsedEntry: Equatable {
     var priority: Priority = .none
     /// "every week", "daily" and the like.
     var repeatRule: RepeatRule?
+    /// How many minutes before its time a task alerts; nil for at the time.
+    var alertBefore: Int?
 
     func start(calendar: Calendar = .current) -> Date? {
         guard let day else { return nil }

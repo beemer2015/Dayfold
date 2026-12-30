@@ -51,6 +51,12 @@ final class AppState {
     var showTemplates = false
     var selectedTemplateID: UUID?
 
+    /// Deletes a task, letting go of it first if it is the one open beside the list.
+    func delete(_ task: PlannerTask, from store: PlannerStore) {
+        if selectedTaskID == task.id { selectedTaskID = nil }
+        store.deleteTask(task.id)
+    }
+
     func openTemplates(_ id: UUID? = nil) {
         if let id { selectedTemplateID = id }
         showTemplates = true

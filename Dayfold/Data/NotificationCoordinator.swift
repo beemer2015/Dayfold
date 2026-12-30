@@ -116,6 +116,20 @@ final class NotificationCoordinator {
         await sync()
     }
 
+    /// Whether a task with a time will be heard when it is due. In Apple mode Reminders alerts for it on
+    /// every device, whatever is chosen here; on This Mac only Dayfold's own alerts do.
+    func speaksUpForTasks(in mode: StorageMode?) -> Bool {
+        mode == .apple || !isLive || (status == .active && settings.alertsForTasks(in: mode))
+    }
+
+    /// Switches those alerts on. Where permission was refused before, only the system's own settings can
+    /// change that, so they open.
+    func turnOnTaskAlerts() async {
+        if settings.taskAlerts == false { settings.taskAlerts = true }
+        await setEnabled(true)
+        if permission == .denied { SystemSettings.notifications.open() }
+    }
+
     private func saveSettings() {
         guard let defaults, let data = try? JSONEncoder().encode(settings) else { return }
         defaults.set(data, forKey: Self.settingsKey)

@@ -6,7 +6,7 @@ A daily planner for the Mac, iPhone and iPad: calendar, tasks, notes and habits 
 
 ## What it does
 
-- **Today** – a summary ring, the day's schedule, tasks and habits on one screen.
+- **Today** – a summary ring, the day's schedule, tasks and habits on one screen, with how much room the day still has and how full the coming week is. Or see it as a timeline: the day in order with its free gaps, a button to push a task back or start on it, and free times to give a task that has none yet.
 - **Calendar** – day, 3-day, week and month views; drag to move or resize events, and drag a task from the side strip onto an hour to give it a time. The grid opens at the present moment, with the hours already gone shaded and the time marked across the week. A small month in the sidebar jumps to any day.
 - **Plan my day** – give tasks a time estimate, and Dayfold proposes a time for each in the gaps between your events. You see the plan first; nothing moves until you apply it, and one Undo puts it back.
 - **Focus timer** – start a 25- or 50-minute session on a task. The countdown sits in the menu bar, and the time spent shows up in the weekly review.
@@ -17,7 +17,7 @@ A daily planner for the Mac, iPhone and iPad: calendar, tasks, notes and habits 
 - **Quick capture from any app** – a system-wide shortcut (⌃⌥K by default) opens a small floating field.
 - **Notes** – rich text or Markdown, both with a formatting bar, a Format menu and a Format item on right-click; voice notes transcribed on the device, and a one-way import from Apple Notes.
 - **Habits** – daily check-offs with streaks.
-- **Menu bar panel** – today's agenda with a line at the present moment, habits to tick off, a week strip that opens into a month, and quick entry. Close the window and Dayfold stays in the menu bar, out of the Dock. It can open at login.
+- **Menu bar panel** – today's agenda with a line at the present moment, habits to tick off, a week strip that opens into a month, and quick entry. The bell in it sets a reminder: in an hour, this evening, tomorrow, or any date and time. Close the window and Dayfold stays in the menu bar, out of the Dock. It can open at login.
 - **Desktop widgets** – *Today* (next events and open tasks), *Next Up* (your next event and how long until it starts) and *Habits*. Tick a task or a habit off without opening the app.
 - **Spotlight** – find a task, event or note from Spotlight and open it in Dayfold. The index stays on your Mac and can be switched off in Settings.
 - **Print or PDF** – a day plan, a week plan or the weekly review on one sheet (⌘P).
@@ -35,11 +35,13 @@ Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar 
 
 | | |
 |---|---|
-| ![Calendar](screenshots/calendar-week.png) | ![Review](screenshots/review.png) |
+| ![Today as a timeline](screenshots/today-timeline.png) | ![Calendar](screenshots/calendar-week.png) |
 | ![Plan my day](screenshots/plan-my-day.png) | ![Focus timer](screenshots/focus.png) |
 | ![Notes](screenshots/notes-rich-text.png) | ![Assistant](screenshots/assistant.png) |
 | ![Templates](screenshots/templates.png) | ![Print or PDF](screenshots/print.png) |
-| ![Widgets](screenshots/widgets.png) | ![Menu bar panel](screenshots/menu-bar-panel.png) |
+| ![Review](screenshots/review.png) | ![Widgets](screenshots/widgets.png) |
+
+<img src="screenshots/menu-bar-panel.png" alt="Menu bar panel with the reminder open" width="560">
 
 ## On iPhone and iPad
 
@@ -48,7 +50,7 @@ Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar 
 - **iPhone** – tabs along the bottom for Today, Calendar, Tasks, Notes and Habits. A bar above them adds a task, event or note, starts a voice note, and shows a running focus session or recording. Swipe a task to tick it off, move it to tomorrow or delete it.
 - **iPad** – the Mac's sidebar and side panel. In a small window it switches to the iPhone's tabs.
 - **The rest works as on the Mac** – Plan My Day, templates, repeats, the focus timer, rich text and Markdown notes, voice notes, reminders, the assistant, Spotlight, Shortcuts and backups.
-- **Only on the Mac** – the menu bar panel, the system-wide quick capture shortcut, desktop widgets, printing and the import from Apple Notes.
+- **Only on the Mac** – the menu bar panel, the timeline and the room left in Today, the system-wide quick capture shortcut, desktop widgets, printing and the import from Apple Notes.
 
 ![A note on an iPad](screenshots/ipad.png)
 
