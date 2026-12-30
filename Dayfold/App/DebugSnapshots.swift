@@ -149,15 +149,85 @@ enum DebugScenes {
         }
     }
 
+    /// Presses the pointer on a point of the planner window, moves it and lets go, by hand. Points count
+    /// from the top left, as in `frames`.
+    static func drag(from start: CGPoint, by distance: CGSize) async {
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }),
+              let height = window.contentView?.bounds.height else { return }
+        func post(_ kind: NSEvent.EventType, _ share: CGFloat) {
+            let point = CGPoint(x: start.x + distance.width * share, y: height - start.y - distance.height * share)
+            if let event = NSEvent.mouseEvent(
+                with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            ) { NSApp.postEvent(event, atStart: false) }
+        }
+        post(.leftMouseDown, 0)
+        for step in 1...8 {
+            try? await Task.sleep(for: .milliseconds(30))
+            post(.leftMouseDragged, CGFloat(step) / 8)
+        }
+        try? await Task.sleep(for: .milliseconds(100))
+        post(.leftMouseUp, 1)
+        try? await Task.sleep(for: .milliseconds(500))
+    }
+
     static func applyIfRequested(store: PlannerStore, app: AppState) async {
         let arguments = CommandLine.arguments
         if arguments.contains("--dark") { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if arguments.contains("--light") { NSApp.appearance = NSAppearance(named: .aqua) }
         guard let index = arguments.firstIndex(of: "--scene"), arguments.indices.contains(index + 1) else { return }
-        NSApp.activate(ignoringOtherApps: true)
+        // With --quiet the test copy stays in the background.
+        if !arguments.contains("--quiet") { NSApp.activate(ignoringOtherApps: true) }
         try? await Task.sleep(for: .milliseconds(600))
 
         switch arguments[index + 1] {
+        case "project-list", "project-board", "project-roadmap":
+            guard let project = store.projects.first else { break }
+            app.projectLayout = ["project-list": .list, "project-roadmap": .roadmap][arguments[index + 1]] ?? .board
+            app.selection = .project(project.id)
+            if arguments.contains("--open-task") {
+                app.selectedTaskID = store.tasks.first { $0.title == "Order cabinets and worktop" }?.id
+            }
+        case "project-new":
+            // With --filled the sheet shows what the sample project would have been made with.
+            app.newProject(in: store)
+            if arguments.contains("--filled"), var filled = store.projects.first {
+                filled.id = UUID()
+                app.projectDraft = AppState.ProjectDraft(project: filled)
+                store.updateProjects { $0 = [] }
+            }
+        case "project-edit":
+            if let project = store.projects.first { app.edit(project) }
+        case "project-empty":
+            // The page of a project that was just made.
+            var project = Project(name: "Garden shed", folderID: store.defaultFolderID)
+            for name in ["Plan", "Do", "Finish"] { project.phases.append(.init(name: name, colorHex: project.nextPhaseHex)) }
+            let saved = store.saveProject(project)
+            app.newProjectID = saved.id
+            app.projectLayout = arguments.contains("--roadmap") ? .roadmap : .board
+            app.selection = .project(saved.id)
+        case "project-drag":
+            // Moves a bar on the roadmap, then each of its ends, then a milestone, to prove that they
+            // follow the pointer a day at a time.
+            guard let project = store.projects.first else { break }
+            app.projectLayout = .roadmap
+            app.selection = .project(project.id)
+            try? await Task.sleep(for: .milliseconds(1500))
+            func text(_ title: String) -> String {
+                store.tasks.first { $0.title == title }?.workDays.map(DayText.days) ?? "gone"
+            }
+            for (title, share, days) in [("Paint the walls", 0.5, 2), ("Paint the walls", 1.0, 1), ("Paint the walls", 0.0, -1), ("Quotes agreed", 0.5, -1)] {
+                guard let task = store.tasks.first(where: { $0.title == title }), let span = task.workDays,
+                      let bar = frames["bar-\(task.id)"], let other = frames["bar-\(store.tasks.first { $0.title == "Fit the cabinets" }?.id ?? "")"]
+                else { print("DRAG \(title): not on screen"); continue }
+                let before = DayText.days(span)
+                // "Fit the cabinets" takes four days, which gives the width of one.
+                let day = (other.width + 4) / 4
+                let x = min(max(bar.minX + bar.width * share, bar.minX + 3), bar.maxX - 3)
+                await drag(from: CGPoint(x: x, y: bar.midY), by: CGSize(width: day * CGFloat(days), height: 0))
+                print("DRAG \(title) at \(share) by \(days): \(before) -> \(text(title))")
+            }
+            fflush(stdout)
         case "upcoming-board":
             app.selection = .upcoming
             app.upcomingAsBoard = true

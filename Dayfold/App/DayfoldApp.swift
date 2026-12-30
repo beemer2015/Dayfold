@@ -107,6 +107,7 @@ struct DayfoldApp: App {
                     app.selection = .notes
                 }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
+                Button("New Project…") { app.newProject(in: store) }
                 TemplateMenu(store: store, app: app)
                 Divider()
                 Button("Plan My Day…") { app.showDayPlan = true }

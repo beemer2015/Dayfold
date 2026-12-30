@@ -52,6 +52,8 @@ struct PlannerTask: Identifiable, Codable, Hashable {
     /// How many minutes before its due time the task alerts. nil alerts at the time itself. Only used
     /// for a task with a time.
     var alertBefore: Int?
+    /// Its place in a project. nil for a task on its own. Optional so older files still load.
+    var place: ProjectPlace?
 
     /// The lengths offered when choosing an estimate.
     static let estimateChoices = [15, 30, 45, 60, 90, 120, 180, 240]
@@ -66,6 +68,7 @@ struct PlannerTask: Identifiable, Codable, Hashable {
 
     /// Moves the task to another day. One at 5 PM stays at 5 PM; without a day it has no time either.
     mutating func move(to day: Date?) {
+        if let day { shiftStart(forDueOn: day) }
         if let day, let due, hasTime {
             self.due = due.movedToDay(day)
         } else {

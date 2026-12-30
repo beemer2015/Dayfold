@@ -23,6 +23,9 @@ struct SidebarView: View {
                 Label("Notes", systemImage: "note.text").tag(SidebarItem.notes)
                 Label("Review", systemImage: "chart.bar").tag(SidebarItem.review)
             }
+            #if os(macOS)
+            SidebarProjects()
+            #endif
             Section("Folders") {
                 ForEach(store.folders) { folder in
                     Label {

@@ -7,11 +7,24 @@ enum StorageMode: String, Codable {
     case local, apple
 }
 
-/// Tags, subtasks and the time estimate for a reminder; EventKit has no public field for any of them.
+/// What Dayfold keeps itself about a reminder, since EventKit has no public field for it: its tags,
+/// subtasks, time estimate and place in a project.
 struct TaskMeta: Codable, Hashable {
     var tags: [String] = []
     var subtasks: [Subtask] = []
     var estimate: Int?
+    /// Optional so older files still load.
+    var place: ProjectPlace?
+
+    var isEmpty: Bool { tags.isEmpty && subtasks.isEmpty && estimate == nil && place == nil }
+}
+
+extension TaskMeta {
+    /// nil for a task with nothing to keep.
+    init?(_ task: PlannerTask) {
+        self.init(tags: task.tags, subtasks: task.subtasks, estimate: task.estimate, place: task.place)
+        if isEmpty { return nil }
+    }
 }
 
 struct Collections: Codable {
@@ -44,6 +57,8 @@ struct SavedState: Codable {
     var focusSessions: [FocusSession]?
     /// Reusable sets of tasks. Optional so older files still load.
     var templates: [TaskTemplate]?
+    /// Projects, in the order they were made. Optional so older files still load.
+    var projects: [Project]?
 }
 
 /// A brief message shown at the bottom of the window, optionally with Undo.
@@ -73,6 +88,8 @@ final class PlannerStore {
     var focusSessions: [FocusSession] = []
     /// Reusable sets of tasks, in the order they were made.
     var templates: [TaskTemplate] = []
+    /// Projects, in the order they were made (see `PlannerStore+Projects`).
+    private(set) var projects: [Project] = []
     /// nil until the person has chosen where to keep their plans.
     var mode: StorageMode?
     var errorMessage: String?
@@ -94,6 +111,7 @@ final class PlannerStore {
     @ObservationIgnored private var loadedRange: DateInterval?
     @ObservationIgnored private var isObservingApple = false
     @ObservationIgnored private var undoAction: (() -> Void)?
+    @ObservationIgnored private var recalledProjectID: UUID?
 
     static var defaultFileURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -128,6 +146,7 @@ final class PlannerStore {
         habits = state.habits
         focusSessions = state.focusSessions ?? []
         templates = state.templates ?? []
+        projects = state.projects ?? []
         taskMeta = state.taskMeta
         hiddenCalendarIDs = state.hiddenCalendarIDs ?? []
         stash = state.local
@@ -194,6 +213,7 @@ final class PlannerStore {
         habits = sample.habits
         focusSessions = sample.focusSessions ?? []
         templates = sample.templates ?? []
+        projects = sample.projects ?? []
         mode = .local
         showLocal()
         persist()
@@ -268,7 +288,7 @@ final class PlannerStore {
         calendars = apple.calendars()
         folders = apple.folders()
         events = apple.events(in: range)
-        var loaded = await apple.tasks()
+        var loaded = await apple.tasks(keeping: projectTaskIDs)
         // Cancelled means a newer load is on its way, but the first answer is still better than none.
         guard isApple, !Task.isCancelled || isAwaitingTasks else { return }
         for index in loaded.indices {
@@ -276,6 +296,7 @@ final class PlannerStore {
                 loaded[index].tags = meta.tags
                 loaded[index].subtasks = meta.subtasks
                 loaded[index].estimate = meta.estimate
+                loaded[index].place = meta.place
             }
         }
         if tasks != loaded { tasks = loaded }
@@ -406,14 +427,15 @@ final class PlannerStore {
 
     @discardableResult
     func saveTask(_ task: PlannerTask) -> PlannerTask? {
+        var task = task
+        // Without a day to finish on, or coming round again and again, it has no first day of its own.
+        if task.due == nil || task.repeatRule != nil { task.place?.start = nil }
         var saved = task
         if isApple {
             do {
                 saved = try apple.save(task)
                 taskMeta[task.id] = nil
-                if !saved.tags.isEmpty || !saved.subtasks.isEmpty || saved.estimate != nil {
-                    taskMeta[saved.id] = TaskMeta(tags: saved.tags, subtasks: saved.subtasks, estimate: saved.estimate)
-                }
+                taskMeta[saved.id] = TaskMeta(saved)
             } catch {
                 report(error)
                 return nil
@@ -424,6 +446,7 @@ final class PlannerStore {
         } else {
             tasks.append(saved)
         }
+        if saved.id != task.id { followRename(from: task.id, to: saved.id) }
         persist()
         return saved
     }
@@ -442,9 +465,14 @@ final class PlannerStore {
             copy.id = UUID().uuidString
             copy.due = date
             for index in copy.subtasks.indices { copy.subtasks[index].isDone = false }
+            // In a project the fresh one carries on; the records would only pile up there.
+            copy.place?.isStarted = false
+            task.place = nil
             next = copy
             task.repeatRule = nil
         }
+        // In Reminders it is the same reminder that comes round again, and the new round has yet to begin.
+        if isApple, task.isDone, task.repeatRule != nil { task.place?.isStarted = false }
         guard let saved = saveTask(task) else { return }
         if let next { saveTask(next) }
         if saved.isDone, shouldAnnounce {
@@ -685,6 +713,7 @@ final class PlannerStore {
     /// Puts a dragged item at an exact time: a task becomes due then, an event starts then.
     func schedule(payload: String, at date: Date) {
         if payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) {
+            task.shiftStart(forDueOn: date)
             task.due = date
             task.hasTime = true
             saveTask(task)
@@ -700,6 +729,7 @@ final class PlannerStore {
     /// Puts a dragged task on a day with no particular time.
     func unschedule(payload: String, on day: Date) {
         guard payload.hasPrefix("task:"), var task = task(String(payload.dropFirst(5))) else { return }
+        task.shiftStart(forDueOn: day)
         task.due = day.startOfDay
         task.hasTime = false
         saveTask(task)
@@ -713,8 +743,9 @@ final class PlannerStore {
     // MARK: Quick add
 
     /// Creates whatever a parsed line describes. A tag that names a folder or calendar files the item there.
+    /// - Parameter place: Where a task goes in a project.
     @discardableResult
-    func add(_ entry: ParsedEntry, folderID: String? = nil) -> Created? {
+    func add(_ entry: ParsedEntry, folderID: String? = nil, place: ProjectPlace? = nil) -> Created? {
         let title = entry.title.trimmingCharacters(in: .whitespaces)
         guard !title.isEmpty else { return nil }
         func matches(_ name: String) -> Bool {
@@ -750,6 +781,7 @@ final class PlannerStore {
             // "for 45 min" on a task says how long it should take.
             task.estimate = entry.duration
             task.tags = entry.tags.filter { $0.caseInsensitiveCompare(matched?.name ?? "") != .orderedSame }
+            task.place = place
             return saveTask(task).map { Created.task($0.id) }
 
         case .note:
@@ -850,7 +882,7 @@ final class PlannerStore {
         if !isApple { syncStash() }
         return SavedState(
             mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
-            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates, projects: projects
         )
     }
 
@@ -872,6 +904,7 @@ final class PlannerStore {
         // A backup made before focus sessions existed says nothing about them, so those here are kept.
         if let sessions = state.focusSessions { focusSessions = sessions }
         if let saved = state.templates { templates = saved }
+        if let saved = state.projects { projects = saved }
         taskMeta.merge(state.taskMeta) { _, restored in restored }
         if isApple {
             scheduleAppleReload()
@@ -977,6 +1010,57 @@ final class PlannerStore {
         return created
     }
 
+    // MARK: Projects
+    // What touches the saved state; the rest is in PlannerStore+Projects.
+
+    /// Changes the list of projects and saves it.
+    func updateProjects(_ change: (inout [Project]) -> Void) {
+        change(&projects)
+        persist()
+    }
+
+    /// Where each task stands in the project, by task. With Apple Reminders that takes in finished ones
+    /// from too long ago to be loaded.
+    func places(in projectID: UUID) -> [String: ProjectPlace] {
+        var places = taskMeta.compactMapValues(\.place)
+        for task in tasks { places[task.id] = task.place }
+        return places.filter { $0.value.projectID == projectID }
+    }
+
+    /// Puts tasks in a project, moves them within it or, with nil, takes them out. Dayfold keeps this
+    /// itself, so nothing is written to Reminders.
+    func setPlaces(_ places: [String: ProjectPlace?]) {
+        for (id, place) in places {
+            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].place = place }
+            guard isApple || taskMeta[id] != nil else { continue }
+            var meta = taskMeta[id] ?? TaskMeta()
+            meta.place = place
+            taskMeta[id] = meta.isEmpty ? nil : meta
+        }
+        persist()
+    }
+
+    /// The reminders that belong to a project, for loading them however long ago they were finished. Of
+    /// the projects put away, only the one being looked at again counts.
+    private var projectTaskIDs: Set<String> {
+        let shown = Set(projects.filter { $0.finishedAt == nil || $0.id == recalledProjectID }.map(\.id))
+        return Set(taskMeta.filter { $0.value.place.map { shown.contains($0.projectID) } == true }.keys)
+    }
+
+    /// Call this when a project that was put away is opened again, to load all of its tasks.
+    func recall(_ project: Project) {
+        guard isApple, project.finishedAt != nil, recalledProjectID != project.id else { return }
+        recalledProjectID = project.id
+        scheduleAppleReload(delay: 0)
+    }
+
+    /// A reminder made anew, as when a delete is undone, comes back under another identifier. The tasks
+    /// that wait for it follow.
+    private func followRename(from old: String, to new: String) {
+        for index in tasks.indices where tasks[index].place?.after == old { tasks[index].place?.after = new }
+        for id in taskMeta.keys where taskMeta[id]?.place?.after == old { taskMeta[id]?.place?.after = new }
+    }
+
     // MARK: Focus
 
     /// Records a finished (or cut short) focus session.
@@ -1002,7 +1086,7 @@ final class PlannerStore {
         if !isApple { syncStash() }
         pendingState = SavedState(
             mode: mode, local: stash, notes: notes, habits: habits, taskMeta: taskMeta,
-            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates
+            hiddenCalendarIDs: hiddenCalendarIDs, focusSessions: focusSessions, templates: templates, projects: projects
         )
         saveWork?.cancel()
         saveWork = Task { [weak self] in

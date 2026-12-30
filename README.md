@@ -11,6 +11,7 @@ A daily planner for the Mac, iPhone and iPad: calendar, tasks, notes and habits 
 - **Plan my day** – give tasks a time estimate, and Dayfold proposes a time for each in the gaps between your events. You see the plan first; nothing moves until you apply it, and one Undo puts it back.
 - **Focus timer** – start a 25- or 50-minute session on a task. The countdown sits in the menu bar, and the time spent shows up in the weekly review.
 - **Tasks** – folders, tags, priorities, subtasks, due dates and time estimates. Task notes take bold, italics and lists, saved as Markdown so they also show in Reminders. Work a list from the keyboard: ↑ ↓ to move, Space to tick off, Esc to let go.
+- **Projects** – for anything that takes more than a few tasks. Give it a finish day and phases such as Plan, Do and Finish, then see it as a list, as a board with a column for each phase, or as a roadmap over the days, where you drag a bar to move a task and either end to change its first or last day. A task can be in progress, take several days, wait for another one, or be a milestone.
 - **Templates** – keep a set of tasks you make again and again (a packing list, a weekly reset) and add the whole set, steps included, in one go. Write one as a plain outline, or save an existing task or folder as one.
 - **Repeating tasks and events** – daily, weekdays, weekly, fortnightly, monthly or yearly, or set up your own: every 3 days, Mon, Wed and Fri, or the last Friday of the month. Change or delete one occurrence, or that one and all later ones.
 - **Quick add** – press ⌘K and type plain English, such as "Lunch with Maya 12:30 for 1h", "Water the plants every week", "Gym every mon and thu 7am" or "Write the report tomorrow for 45 min". Or type just the name and set the date, time, repeat, priority and list with the buttons under the field before pressing Return.
@@ -36,6 +37,7 @@ Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar 
 | | |
 |---|---|
 | ![Today as a timeline](screenshots/today-timeline.png) | ![Calendar](screenshots/calendar-week.png) |
+| ![A project as a board](screenshots/project-board.png) | ![The same project as a roadmap](screenshots/project-roadmap.png) |
 | ![Plan my day](screenshots/plan-my-day.png) | ![Focus timer](screenshots/focus.png) |
 | ![Notes](screenshots/notes-rich-text.png) | ![Assistant](screenshots/assistant.png) |
 | ![Templates](screenshots/templates.png) | ![Print or PDF](screenshots/print.png) |
@@ -50,11 +52,11 @@ Dayfold can keep its own data on your Mac, or show and edit your Apple Calendar 
 - **iPhone** – tabs along the bottom for Today, Calendar, Tasks, Notes and Habits. A bar above them adds a task, event or note, starts a voice note, and shows a running focus session or recording. Swipe a task to tick it off, move it to tomorrow or delete it.
 - **iPad** – the Mac's sidebar and side panel. In a small window it switches to the iPhone's tabs.
 - **The rest works as on the Mac** – Plan My Day, templates, repeats, the focus timer, rich text and Markdown notes, voice notes, reminders, the assistant, Spotlight, Shortcuts and backups.
-- **Only on the Mac** – the menu bar panel, the timeline and the room left in Today, the system-wide quick capture shortcut, desktop widgets, printing and the import from Apple Notes.
+- **Only on the Mac** – projects, the menu bar panel, the timeline and the room left in Today, the system-wide quick capture shortcut, desktop widgets, printing and the import from Apple Notes.
 
 ![A note on an iPad](screenshots/ipad.png)
 
-Each device keeps its own data for now. If Dayfold shows your Apple Calendar and Reminders, those reach every device through iCloud as usual; notes, habits, tags, subtasks and time estimates stay on the device they were made on. To bring your notes and habits to an iPhone or iPad, make a backup on the Mac and restore it there. Restoring replaces what is on that device.
+Each device keeps its own data for now. If Dayfold shows your Apple Calendar and Reminders, those reach every device through iCloud as usual; notes, habits, projects, tags, subtasks and time estimates stay on the device they were made on. To bring your notes and habits to an iPhone or iPad, make a backup on the Mac and restore it there. Restoring replaces what is on that device.
 
 ## Building it
 
@@ -88,4 +90,4 @@ xcodebuild -project Dayfold.xcodeproj -scheme DayfoldMobile -destination 'platfo
 
 ## Not built yet
 
-iCloud sync, sharing between people, and an Apple Watch app, which need a paid Apple Developer Program membership. Widgets on iPhone and iPad.
+iCloud sync, sharing between people, and an Apple Watch app, which need a paid Apple Developer Program membership. Widgets and projects on iPhone and iPad.

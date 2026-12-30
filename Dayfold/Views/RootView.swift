@@ -73,12 +73,13 @@ struct RootView: View {
                             app.selectedNoteID = store.addNote().id
                             app.selection = .notes
                         }
+                        Button("New Project…", systemImage: Project.symbol) { app.newProject(in: store) }
                         Divider()
                         TemplateMenu(store: store, app: app)
                     } label: {
                         Label("New", systemImage: "plus")
                     }
-                    .help("New task, event, note, or tasks from a template")
+                    .help("New task, event, note, project, or tasks from a template")
                 }
                 }
         }
@@ -117,6 +118,9 @@ struct RootView: View {
         .sheet(item: $app.editingEvent) { event in
             EventEditor(event: event)
         }
+        .sheet(item: $app.projectDraft) { draft in
+            ProjectEditor(draft: draft)
+        }
         .sheet(isPresented: $app.showDayPlan) {
             DayPlanSheet()
         }
@@ -148,6 +152,8 @@ struct RootView: View {
         case .tasks: TasksView(filter: .all)
         case .folder(let id): TasksView(filter: .folder(id)).id(id)
         case .label(let tag): TasksView(filter: .label(tag)).id(tag)
+        case .project(let id):
+            if let project = store.project(id) { ProjectView(project: project).id(id) } else { TasksView(filter: .all) }
         case .habits: HabitsView()
         case .notes: NotesView()
         case .review: ReviewView()

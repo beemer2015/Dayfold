@@ -51,6 +51,7 @@ extension PlannerStore {
     func setTime(_ start: Date, for id: String) {
         guard let original = task(id) else { return }
         var moved = original
+        moved.shiftStart(forDueOn: start)
         moved.due = start
         moved.hasTime = true
         guard saveTask(moved) != nil else { return }
@@ -80,6 +81,7 @@ extension PlannerStore {
         for placement in plan.placements {
             guard let original = task(placement.taskID) else { continue }
             var planned = original
+            planned.shiftStart(forDueOn: placement.start)
             planned.due = placement.start
             planned.hasTime = true
             if saveTask(planned) != nil { originals.append(original) }

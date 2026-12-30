@@ -677,6 +677,7 @@ enum ProposalApplier {
             case .rescheduleTask(let id, _, _, let to, let hasTime):
                 guard let old = store.task(id) else { result.skipped += 1; continue }
                 var task = old
+                task.shiftStart(forDueOn: to)
                 task.due = to
                 task.hasTime = hasTime
                 if store.saveTask(task) != nil {
@@ -685,6 +686,7 @@ enum ProposalApplier {
                         guard let store, var current = store.task(id) else { return }
                         current.due = old.due
                         current.hasTime = old.hasTime
+                        current.place?.start = old.place?.start
                         store.saveTask(current)
                     }
                 } else { result.skipped += 1 }

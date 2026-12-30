@@ -183,6 +183,10 @@ struct TaskDetailView: View {
                 .help("How long this should take. Plan my day uses it to find room on the calendar.")
             }
 
+            #if os(macOS)
+            TaskProjectSection(task: $draft)
+            #endif
+
             FocusSection(task: draft)
 
             Section("Organise") {
@@ -314,7 +318,10 @@ struct TaskDetailView: View {
     private var dueBinding: Binding<Date> {
         Binding(
             get: { draft.due ?? Date() },
-            set: { draft.due = draft.hasTime ? $0 : $0.startOfDay }
+            set: {
+                draft.shiftStart(forDueOn: $0)
+                draft.due = draft.hasTime ? $0 : $0.startOfDay
+            }
         )
     }
 

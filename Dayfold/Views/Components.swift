@@ -112,13 +112,10 @@ struct FlowLayout: Layout {
         }
     }
 
-    /// Each child at its natural size. On a touch screen it is no wider than the row, or one long name in very
-    /// large text would push the whole page past the edge of the screen.
+    /// Each child at its natural size, but no wider than the row: one long name would push whatever holds it,
+    /// a card or the whole page, past its edge.
     private func room(for subview: LayoutSubview, width: CGFloat) -> ProposedViewSize {
-        #if os(iOS)
-        if subview.sizeThatFits(.unspecified).width > width + 0.5 { return ProposedViewSize(width: width, height: nil) }
-        #endif
-        return .unspecified
+        subview.sizeThatFits(.unspecified).width > width + 0.5 ? ProposedViewSize(width: width, height: nil) : .unspecified
     }
 
     private func arrange(width: CGFloat, subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
@@ -365,6 +362,10 @@ struct QuickEntryField: View {
     var defaultDay: Date?
     var forceKind: ParsedEntry.Kind?
     var folderID: String?
+    /// Where the tasks added here go in a project.
+    var place: ProjectPlace?
+    /// Just a plus and the placeholder until it is typed in, for a column that already frames it.
+    var isQuiet = false
     /// Puts the cursor in the field as soon as it appears, so you can just start typing.
     var startsFocused = false
     /// Puts a bell in the field, to be reminded at a date and time. For the menu bar panel: what it
@@ -396,21 +397,23 @@ struct QuickEntryField: View {
 
     var body: some View {
         let isEmpty = text.trimmingCharacters(in: .whitespaces).isEmpty
+        let isBare = isQuiet && isEmpty && !isFocused
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
-                Image(systemName: "plus.circle.fill").foregroundStyle(.tint)
-                TextField(placeholder, text: $text)
+                Image(systemName: isQuiet ? "plus" : "plus.circle.fill")
+                    .foregroundStyle(isBare ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+                TextField(placeholder, text: $text, prompt: isQuiet ? Text(placeholder).foregroundStyle(.secondary) : nil)
                     .textFieldStyle(.plain)
                     .focused($isFocused)
                     .onSubmit(submit)
                 if showsReminder { bell }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(Color.cardSurface, in: RoundedRectangle(cornerRadius: 10))
+            .padding(.horizontal, isQuiet ? 8 : 12)
+            .padding(.vertical, isQuiet ? 7 : 9)
+            .background(isBare ? Color.clear : Color.cardSurface, in: RoundedRectangle(cornerRadius: 10))
             .overlay(
                 RoundedRectangle(cornerRadius: 10)
-                    .strokeBorder(isFocused ? Color.appAccent : Color.hairline, lineWidth: 1)
+                    .strokeBorder(isFocused ? Color.appAccent : isBare ? .clear : Color.hairline, lineWidth: 1)
             )
             .popover(isPresented: $showsReminderPicker, arrowEdge: Edge.popoverSide(.leading)) {
                 ReminderPicker(typed: typed, entry: parsed, choices: $choices) { showsReminderPicker = false }
@@ -478,7 +481,7 @@ struct QuickEntryField: View {
 
     private func submit() {
         let entry = parsed
-        guard store.add(entry, folderID: choices.folderID ?? folderID) != nil else { return }
+        guard store.add(entry, folderID: choices.folderID ?? folderID, place: place) != nil else { return }
         text = ""
         choices = EntryChoices()
         guard showsReminder else { return }

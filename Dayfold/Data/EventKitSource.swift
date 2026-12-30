@@ -117,14 +117,18 @@ final class EventKitSource {
     // MARK: Reminders
 
     /// Every open reminder, plus those completed in the last 30 days.
-    func tasks() async -> [PlannerTask] {
+    /// - Parameter kept: Reminders to include however long ago they were completed: a project counts all
+    ///   of its tasks, from the first to the last.
+    func tasks(keeping kept: Set<String> = []) async -> [PlannerTask] {
         let open = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         let done = store.predicateForCompletedReminders(
             withCompletionDateStarting: Date().addingTimeInterval(-30 * 86_400), ending: nil, calendars: nil
         )
         let openTasks = await fetch(open)
         let doneTasks = await fetch(done)
-        return openTasks + doneTasks
+        let older = kept.subtracting((openTasks + doneTasks).map(\.id)).sorted()
+            .compactMap { store.calendarItem(withIdentifier: $0) as? EKReminder }
+        return openTasks + doneTasks + older.map(Self.mapReminder)
     }
 
     private func fetch(_ predicate: NSPredicate) async -> [PlannerTask] {
@@ -177,6 +181,7 @@ final class EventKitSource {
         saved.tags = task.tags
         saved.subtasks = task.subtasks
         saved.estimate = task.estimate
+        saved.place = task.place
         return saved
     }
 

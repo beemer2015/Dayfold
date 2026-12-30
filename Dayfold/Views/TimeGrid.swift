@@ -544,7 +544,9 @@ private struct TaskBlock: View {
         .modifier(GridDrag(hourHeight: hourHeight, dayWidth: dayWidth, isDragging: $isDragging) { minutes, days in
             guard let due = task.due else { return }
             var copy = task
-            copy.due = due.addingDays(days).addingMinutes(minutes)
+            let moved = due.addingDays(days).addingMinutes(minutes)
+            copy.shiftStart(forDueOn: moved)
+            copy.due = moved
             store.saveTask(copy)
         })
         .help(helpText)

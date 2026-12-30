@@ -6,7 +6,21 @@ enum SidebarItem: Hashable {
     case folder(String)
     /// Tasks carrying a tag.
     case label(String)
+    #if os(macOS)
+    case project(UUID)
+    #endif
 }
+
+#if os(macOS)
+/// The ways to look at a project.
+enum ProjectLayout: String, CaseIterable, Identifiable {
+    case list = "List"
+    case board = "Board"
+    case roadmap = "Roadmap"
+
+    var id: String { rawValue }
+}
+#endif
 
 enum CalendarMode: String, CaseIterable, Identifiable {
     case day = "Day"
@@ -61,6 +75,43 @@ final class AppState {
         if let id { selectedTemplateID = id }
         showTemplates = true
     }
+
+    #if os(macOS)
+    /// What the project sheet is open on.
+    struct ProjectDraft: Identifiable {
+        var project: Project
+        /// The project as it is kept now. nil for a new one.
+        var original: Project?
+
+        var id: UUID { project.id }
+    }
+
+    /// The sheet that makes a project or changes one.
+    var projectDraft: ProjectDraft?
+    /// The project that was just made: its page opens ready to type the first task.
+    @ObservationIgnored var newProjectID: UUID?
+    /// How projects are shown, whichever one is open.
+    var projectLayout: ProjectLayout = AppState.saved("projectLayout").flatMap(ProjectLayout.init(rawValue:)) ?? .board {
+        didSet { AppState.save(projectLayout.rawValue, "projectLayout") }
+    }
+
+    /// Opens the sheet for a new project, with phases to start from. Its tasks go in the folder on screen, or the default one.
+    func newProject(in store: PlannerStore) {
+        var folderID = store.defaultFolderID
+        if case .folder(let shown) = selection, store.folder(shown) != nil { folderID = shown }
+        var project = Project(name: "", folderID: folderID)
+        for name in ["Plan", "Do", "Finish"] { project.phases.append(.init(name: name, colorHex: project.nextPhaseHex)) }
+        projectDraft = ProjectDraft(project: project)
+    }
+
+    func edit(_ project: Project) { projectDraft = ProjectDraft(project: project, original: project) }
+
+    /// Deletes a project, leaving its page first if that is the one on screen.
+    func delete(_ project: Project, from store: PlannerStore) {
+        if selection == .project(project.id) { selection = store.folder(project.folderID).map { .folder($0.id) } ?? .tasks }
+        store.deleteProject(project.id)
+    }
+    #endif
 
     #if os(iOS)
     /// Sheets there that are a window and a popover of their own on the Mac.
@@ -123,6 +174,9 @@ final class AppState {
         case .task(let id):
             switch selection {
             case .today, .upcoming, .tasks, .folder, .label: break
+            #if os(macOS)
+            case .project(let shown) where store.task(id)?.place?.projectID == shown: break
+            #endif
             default: selection = .tasks
             }
             selectedTaskID = id

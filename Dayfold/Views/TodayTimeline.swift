@@ -179,8 +179,9 @@ private struct TimelineTaskRow: View {
                     StrikeText(text: task.title, isStruck: task.isDone).lineLimit(1)
                     PriorityFlag(task: task)
                 }
-                if density.showsDetails, let folder {
-                    Text(folder.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                let names = [folder?.name, store.project(task.place?.projectID)?.name].compactMap(\.self)
+                if density.showsDetails, !names.isEmpty {
+                    Text(names.joined(separator: " · ")).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.leading, 2)

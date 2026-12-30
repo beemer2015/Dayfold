@@ -95,12 +95,22 @@ struct TaskRow: View {
         return due < Date().startOfDay
     }
 
+    /// The project it belongs to. Projects are only in the Mac app.
+    private var projectName: String? {
+        #if os(macOS)
+        store.project(task.place?.projectID)?.name
+        #else
+        nil
+        #endif
+    }
+
     @ViewBuilder
     private func chips(folder: Folder?) -> some View {
         let hasSubtasks = !task.subtasks.isEmpty
         let timeOnly = compact && task.hasTime && task.due != nil
+        let project = projectName
         if task.priority != .none || hasSubtasks || !task.tags.isEmpty || (showFolder && folder != nil) || timeOnly
-            || task.repeatRule != nil || task.estimate != nil {
+            || task.repeatRule != nil || task.estimate != nil || project != nil {
             FlowLayout(spacing: 5) {
                 if timeOnly, let due = task.due {
                     Chip(text: DayText.time(due), systemImage: "clock")
@@ -120,6 +130,7 @@ struct TaskRow: View {
                 if showFolder, let folder {
                     Chip(text: folder.name, systemImage: "folder", color: folder.color)
                 }
+                if let project { Chip(text: project, systemImage: Project.symbol) }
                 ForEach(task.tags, id: \.self) { tag in
                     Chip(text: tag, systemImage: "number")
                 }
@@ -160,6 +171,9 @@ struct TaskRowMenu: View {
                 Button(folder.name) { change { $0.folderID = folder.id } }
             }
         }
+        #if os(macOS)
+        TaskProjectMenu(task: task)
+        #endif
         Button("Save as Template") {
             if let template = store.saveAsTemplate([task], name: task.title) { app.openTemplates(template.id) }
         }

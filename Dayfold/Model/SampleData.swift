@@ -153,13 +153,69 @@ enum SampleData {
             ]),
         ]
 
+        #if os(macOS)
+        let (project, jobs) = kitchen(in: home, today: today)
+        let projects = [project]
+        #else
+        // Projects are only in the Mac app.
+        let projects: [Project] = [], jobs: [PlannerTask] = []
+        #endif
+
         return SavedState(
             mode: .local,
-            local: Collections(events: events, tasks: tasks, folders: [inbox, workList, home, errands], calendars: [personal, work, family]),
+            local: Collections(events: events, tasks: tasks + jobs, folders: [inbox, workList, home, errands], calendars: [personal, work, family]),
             notes: notes,
             habits: habits,
             focusSessions: focusSessions,
-            templates: templates
+            templates: templates,
+            projects: projects
         )
     }
+
+    #if os(macOS)
+    /// A project part-way through, with its tasks.
+    private static func kitchen(in folder: Folder, today: Date) -> (Project, [PlannerTask]) {
+        let plan = Project.Phase(name: "Plan", colorHex: "#0091FF")
+        let order = Project.Phase(name: "Order", colorHex: "#6E56CF")
+        let fit = Project.Phase(name: "Fit", colorHex: "#F76B15")
+        var project = Project(name: "Kitchen refresh", folderID: folder.id, phases: [plan, order, fit])
+        project.finish = today.addingDays(17)
+
+        /// A task from one day to another, counted from today.
+        func job(_ title: String, in phase: Project.Phase, _ days: ClosedRange<Int>, minutes: Int? = nil, after: PlannerTask? = nil) -> PlannerTask {
+            var task = PlannerTask(title: title, folderID: folder.id, estimate: minutes)
+            task.place = ProjectPlace(projectID: project.id, phaseID: phase.id, after: after?.id)
+            task.setWorkDays(today.addingDays(days.lowerBound)...today.addingDays(days.upperBound))
+            return task
+        }
+        func done(_ task: PlannerTask) -> PlannerTask {
+            var task = task
+            task.isDone = true
+            task.completedAt = task.due?.addingMinutes(17 * 60)
+            return task
+        }
+        func milestone(_ title: String, in phase: Project.Phase, _ day: Int) -> PlannerTask {
+            var task = job(title, in: phase, day...day)
+            task.place?.isMilestone = true
+            return task
+        }
+
+        var quotes = job("Get two quotes for fitting", in: plan, -1...2, minutes: 60)
+        quotes.place?.isStarted = true
+        quotes.subtasks = [Subtask(title: "Fitter Sam used", isDone: true), Subtask(title: "Kitchen shop"), Subtask(title: "Compare them")]
+        let agreed = milestone("Quotes agreed", in: plan, 3)
+        let cabinets = job("Order cabinets and worktop", in: order, 3...5, minutes: 45, after: agreed)
+        return (project, [
+            done(job("Measure the worktop", in: plan, -4 ... -3)),
+            done(job("Choose tile samples", in: plan, -3 ... -1)),
+            quotes, agreed, cabinets,
+            job("Order cabinet handles", in: order, 4...5, minutes: 15),
+            job("Book the electrician", in: order, 5...7, minutes: 15),
+            job("Paint the walls", in: fit, 8...10, minutes: 240),
+            job("Fit the cabinets", in: fit, 11...14, after: cabinets),
+            job("Tile the splashback", in: fit, 14...16, minutes: 180),
+            milestone("Kitchen finished", in: fit, 17),
+        ])
+    }
+    #endif
 }
