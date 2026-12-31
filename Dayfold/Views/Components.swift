@@ -313,6 +313,26 @@ struct ToastView: View {
     }
 }
 
+/// The message about what was just done, with its Undo, at the bottom of a window, page or sheet.
+struct ToastLayer: View {
+    @Environment(PlannerStore.self) private var store
+    /// The room to leave below it, or nil to show none here.
+    let inset: () -> CGFloat?
+
+    var body: some View {
+        // The stack stays while messages come and go, which lets them slide in and out.
+        ZStack {
+            if let toast = store.toast, let inset = inset() {
+                ToastView(toast: toast)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, inset)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: store.toast)
+    }
+}
+
 extension View {
     /// The quiet card surface used for tiles and columns.
     func cardBackground(cornerRadius: CGFloat = 14) -> some View {

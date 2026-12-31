@@ -72,13 +72,17 @@ final class NotificationPlannerTests: XCTestCase {
         early.alertBefore = 30
         var dayAhead = task("Renew passport", id: "t3", due: at(2, 10), hasTime: true)
         dayAhead.alertBefore = 1_440
-        let planned = plan(tasks: [early, dayAhead])
+        var daysAhead = task("Send the parcel", id: "t4", due: at(5, 10), hasTime: true)
+        daysAhead.alertBefore = 3 * 1_440
+        let planned = plan(tasks: [early, dayAhead, daysAhead])
         let first = try XCTUnwrap(planned.first { $0.taskID == "t2" })
         XCTAssertEqual(first.fireDate, at(0, 16, 30))
         XCTAssertEqual(first.body, "Due in 30 min")
         let second = try XCTUnwrap(planned.first { $0.taskID == "t3" })
         XCTAssertEqual(second.fireDate, at(1, 10))
-        XCTAssertTrue(second.body.hasPrefix("Due "), second.body)
+        XCTAssertEqual(second.body, "Due tomorrow at \(DayText.time(at(2, 10)))", "as it is on the day of the alert")
+        let weekday = at(5, 10).formatted(.dateTime.weekday(.wide))
+        XCTAssertEqual(planned.first { $0.taskID == "t4" }?.body, "Due \(weekday) at \(DayText.time(at(5, 10)))")
         // An alert whose moment has passed is not given, even though the task itself is still ahead.
         var late = task("Soon", due: at(0, 7, 20), hasTime: true)
         late.alertBefore = 60

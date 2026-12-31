@@ -133,6 +133,19 @@ final class PlanningAndFocusTests: XCTestCase {
         XCTAssertEqual(store.task(second.id), second)
     }
 
+    func testThePlanningMessageKeepsTheDaysCapital() throws {
+        let store = makeStore()
+        func message(daysAhead days: Int) throws -> String? {
+            let day = Date().startOfDay.addingDays(days)
+            let planned = try XCTUnwrap(store.saveTask(task("Write report", due: day, estimate: 60)))
+            store.apply(store.proposePlan(for: day, taskIDs: [planned.id], from: 9 * 60, to: 18 * 60))
+            return store.toast?.message
+        }
+        XCTAssertEqual(try message(daysAhead: 1), "Planned 1 task for tomorrow")
+        let weekday = Date().addingDays(3).formatted(.dateTime.weekday(.wide))
+        XCTAssertEqual(try message(daysAhead: 3), "Planned 1 task for \(weekday)")
+    }
+
     func testAPlanForHoursThatHavePassedPlacesNothing() throws {
         let today = calendar.startOfDay(for: Date())
         let store = makeStore()

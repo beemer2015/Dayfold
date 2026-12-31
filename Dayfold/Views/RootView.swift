@@ -94,11 +94,9 @@ struct RootView: View {
             }
         }
         .overlay(alignment: .bottom) {
-            if let toast = store.toast {
-                ToastView(toast: toast)
-                    .padding(.bottom, 22)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // Templates shows the message itself, as this one can't be clicked behind it. Only hidden then,
+            // not taken away, so it still goes after its five seconds.
+            ToastLayer { 22 }.opacity(app.showTemplates ? 0 : 1)
         }
         .animation(.snappy(duration: 0.3), value: store.toast)
         .overlay {

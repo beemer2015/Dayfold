@@ -536,6 +536,22 @@ final class ProposalApplierTests: XCTestCase {
         XCTAssertEqual(store.task(task.id)?.isDone, false)
     }
 
+    func testCompletingARepeatingTaskAndUndoing() throws {
+        let store = makeStore()
+        var weekly = PlannerTask(title: "Water the ferns", folderID: store.defaultFolderID)
+        weekly.due = Date().startOfDay
+        weekly.repeatRule = .weekly
+        weekly = try XCTUnwrap(store.saveTask(weekly))
+        let before = store.tasks
+
+        let done = try proposal(ProposalBuilder.complete(tasks: ["water the ferns"], snapshot: store.assistantSnapshot, now: Date()))
+        XCTAssertEqual(ProposalApplier.apply(done, to: store).applied, 1)
+        XCTAssertEqual(store.tasks.filter { $0.title == "Water the ferns" }.map(\.isDone).sorted { $0 && !$1 }, [true, false])
+        // Undo leaves the one task, not the finished one opened again beside the next.
+        store.undoLast()
+        XCTAssertEqual(store.tasks, before)
+    }
+
     func testAStaleProposalChangesNothing() throws {
         let store = makeStore()
         let done = try proposal(ProposalBuilder.complete(tasks: ["landlord"], snapshot: store.assistantSnapshot, now: Date()))

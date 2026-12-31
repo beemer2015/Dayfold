@@ -15,6 +15,9 @@ struct TaskMeta: Codable, Hashable {
     var estimate: Int?
     /// Optional so older files still load.
     var place: ProjectPlace?
+    /// The day the task was due when this was kept, as yyyy-MM-dd: the round its ticked steps belong to.
+    /// Optional so older files still load.
+    var dueDay: String?
 
     var isEmpty: Bool { tags.isEmpty && subtasks.isEmpty && estimate == nil && place == nil }
 }
@@ -22,8 +25,16 @@ struct TaskMeta: Codable, Hashable {
 extension TaskMeta {
     /// nil for a task with nothing to keep.
     init?(_ task: PlannerTask) {
-        self.init(tags: task.tags, subtasks: task.subtasks, estimate: task.estimate, place: task.place)
+        self.init(tags: task.tags, subtasks: task.subtasks, estimate: task.estimate, place: task.place, dueDay: task.due?.dayKey)
         if isEmpty { return nil }
+    }
+
+    /// Whether a repeating reminder has come round again since this was kept: ticked off on the phone,
+    /// say, where its steps are not known. One that was only moved by a day or two has not.
+    func isFromEarlierRound(than task: PlannerTask) -> Bool {
+        guard !task.isDone, let rule = task.repeatRule, let due = task.due, let day = dueDay.flatMap(Date.init(dayKey:)),
+              let next = Recurrence.next(after: day, rule: rule, now: day) else { return false }
+        return due >= next
     }
 }
 
@@ -297,6 +308,7 @@ final class PlannerStore {
                 loaded[index].subtasks = meta.subtasks
                 loaded[index].estimate = meta.estimate
                 loaded[index].place = meta.place
+                if meta.isFromEarlierRound(than: loaded[index]) { loaded[index].startAfresh() }
             }
         }
         if tasks != loaded { tasks = loaded }
@@ -425,15 +437,16 @@ final class PlannerStore {
 
     // MARK: Tasks
 
+    /// - Parameter before: For a tick that is taken back in Apple Reminders, what the reminder was like.
     @discardableResult
-    func saveTask(_ task: PlannerTask) -> PlannerTask? {
+    func saveTask(_ task: PlannerTask, puttingBack before: EventKitSource.BeforeTick? = nil) -> PlannerTask? {
         var task = task
         // Without a day to finish on, or coming round again and again, it has no first day of its own.
         if task.due == nil || task.repeatRule != nil { task.place?.start = nil }
         var saved = task
         if isApple {
             do {
-                saved = try apple.save(task)
+                saved = try apple.save(task, puttingBack: before)
                 taskMeta[task.id] = nil
                 taskMeta[saved.id] = TaskMeta(saved)
             } catch {
@@ -451,39 +464,73 @@ final class PlannerStore {
         return saved
     }
 
+    /// Ticks a task off, or opens it again.
     func toggleTask(_ id: String, announce shouldAnnounce: Bool = true) {
-        guard let original = task(id) else { return }
+        guard var task = task(id) else { return }
+        if task.isDone {
+            task.isDone = false
+            task.completedAt = nil
+            saveTask(task)
+        } else if let completion = completeTask(id), shouldAnnounce {
+            announce(completion.message, symbol: "checkmark.circle.fill", undo: completion.undo)
+        }
+    }
+
+    /// What to say about a task that was ticked off, and what takes the tick back.
+    struct Completion {
+        let message: String
+        let undo: () -> Void
+    }
+
+    /// Ticks a task off. Nil if it is gone, already done or could not be saved.
+    func completeTask(_ id: String) -> Completion? {
+        guard let original = task(id), !original.isDone else { return nil }
+        let time = Date()
         var task = original
-        task.isDone.toggle()
-        task.completedAt = task.isDone ? Date() : nil
+        task.isDone = true
+        task.completedAt = time
         // A repeating task comes round again: the ticked one stays as a record of the day it was done,
         // and a fresh copy takes its place. (Apple Reminders does this itself for its own reminders.)
         var next: PlannerTask?
-        if task.isDone, !isApple, let rule = task.repeatRule, let due = task.due,
+        if !isApple, let rule = task.repeatRule, let due = task.due,
            let date = Recurrence.next(after: due, rule: rule) {
             var copy = original
             copy.id = UUID().uuidString
             copy.due = date
-            for index in copy.subtasks.indices { copy.subtasks[index].isDone = false }
+            copy.startAfresh()
             // In a project the fresh one carries on; the records would only pile up there.
-            copy.place?.isStarted = false
             task.place = nil
             next = copy
             task.repeatRule = nil
         }
-        // In Reminders it is the same reminder that comes round again, and the new round has yet to begin.
-        if isApple, task.isDone, task.repeatRule != nil { task.place?.isStarted = false }
-        guard let saved = saveTask(task) else { return }
+        // In Reminders it is the same reminder that comes round again.
+        let before = isApple && task.repeatRule != nil ? apple.beforeTick(of: original) : nil
+        guard let saved = saveTask(task) else { return nil }
         if let next { saveTask(next) }
-        if saved.isDone, shouldAnnounce {
-            let message = next?.due.map { "Completed “\(saved.title)” · next \(DayText.relative($0).lowercased())" }
-                ?? "Completed “\(saved.title)”"
-            announce(message, symbol: "checkmark.circle.fill") { [weak self] in
-                guard let self else { return }
-                if let next { self.tasks.removeAll { $0.id == next.id } }
-                var restored = original
-                restored.id = saved.id
-                self.saveTask(restored)
+        let nextDue = next?.due ?? (saved.isDone ? nil : saved.due)
+        let message = "Completed “\(saved.title)”" + (nextDue.map { " · next \(DayText.inSentence($0))" } ?? "")
+        return Completion(message: message) { [weak self] in
+            guard let self else { return }
+            if let next { self.tasks.removeAll { $0.id == next.id } }
+            var restored = original
+            restored.id = saved.id
+            guard self.saveTask(restored, puttingBack: before) != nil else { return }
+            if !saved.isDone { self.deleteFinishedCopy(of: original, tickedAt: time) }
+        }
+    }
+
+    /// Reminders leaves a finished copy behind each time a repeating one is ticked off. Taking the tick
+    /// back takes that copy away too.
+    private func deleteFinishedCopy(of task: PlannerTask, tickedAt time: Date) {
+        guard isApple else { return }
+        if let shown = EventKitSource.finishedCopy(of: task, tickedAt: time, among: tasks) {
+            tasks.removeAll { $0.id == shown.id }
+        }
+        Task { [weak self] in
+            do {
+                try await self?.apple.deleteFinishedCopy(of: task, tickedAt: time)
+            } catch {
+                self?.report(error)
             }
         }
     }
@@ -1031,11 +1078,17 @@ final class PlannerStore {
     /// itself, so nothing is written to Reminders.
     func setPlaces(_ places: [String: ProjectPlace?]) {
         for (id, place) in places {
-            if let index = tasks.firstIndex(where: { $0.id == id }) { tasks[index].place = place }
-            guard isApple || taskMeta[id] != nil else { continue }
-            var meta = taskMeta[id] ?? TaskMeta()
-            meta.place = place
-            taskMeta[id] = meta.isEmpty ? nil : meta
+            let index = tasks.firstIndex { $0.id == id }
+            if let index { tasks[index].place = place }
+            if isApple, let index {
+                // Everything at once: the reminder may have come round again since its details were kept.
+                taskMeta[id] = TaskMeta(tasks[index])
+            } else if isApple || taskMeta[id] != nil {
+                // Not loaded, such as one finished long ago.
+                var meta = taskMeta[id] ?? TaskMeta()
+                meta.place = place
+                taskMeta[id] = meta.isEmpty ? nil : meta
+            }
         }
         persist()
     }

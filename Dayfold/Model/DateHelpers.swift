@@ -47,6 +47,13 @@ enum DayText {
         }
     }
 
+    /// The same in the middle of a sentence: "tomorrow", but still "Friday".
+    static func inSentence(_ date: Date, now: Date = Date()) -> String { inSentence(relative(date, now: now)) }
+
+    static func inSentence(_ dayName: String) -> String {
+        ["Today", "Tomorrow", "Yesterday"].contains(dayName) ? dayName.lowercased() : dayName
+    }
+
     static func time(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
     static func timeRange(_ start: Date, _ end: Date) -> String { "\(time(start)) – \(time(end))" }

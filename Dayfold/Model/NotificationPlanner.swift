@@ -168,7 +168,9 @@ enum NotificationPlanner {
             for task in open where task.hasTime {
                 guard let fire = task.alertDate, inWindow(fire) else { continue }
                 let lead = max(0, task.alertBefore ?? 0)
-                let body = lead == 0 ? "Due now" : lead >= 1_440 ? "Due \(DayText.relative(task.due ?? fire).lowercased()) at \(DayText.time(task.due ?? fire))"
+                let due = task.due ?? fire
+                // The day as it is called when the alert comes, which can be days after this is planned.
+                let body = lead == 0 ? "Due now" : lead >= 1_440 ? "Due \(DayText.inSentence(due, now: fire)) at \(DayText.time(due))"
                     : "Due in \(DayText.duration(minutes: lead))"
                 planned.append(PlannedNotification(
                     id: "\(identifierPrefix)task.\(task.id)", kind: .taskDue, fireDate: fire,

@@ -27,17 +27,18 @@ struct MobileRootView: View {
         .id(accent)
         .environment(\.isPhoneLayout, isPhone)
         .overlay(alignment: .bottom) {
-            if let toast = store.toast {
-                ToastView(toast: toast)
-                    .padding(.horizontal, 16)
-                    // Clear of the tabs and the add bar on a phone, and of what is running on an iPad.
-                    .padding(.bottom, isPhone ? 124 : showsRunning ? 84 : 22)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            // Clear of the tabs and the add bar on a phone, and of what is running on an iPad.
+            ToastLayer { isPhone ? 124 : showsRunning ? 84 : 22 }
         }
         .animation(.snappy(duration: 0.3), value: store.toast)
         .sheet(item: sheet) { sheet in
-            content(sheet).environment(\.isPhoneLayout, isPhone)
+            content(sheet)
+                .environment(\.isPhoneLayout, isPhone)
+                .overlay(alignment: .bottom) {
+                    // On a phone a sheet covers the page and the message there, so it shows its own. Not
+                    // while it closes: by then the one on the page is coming into view.
+                    ToastLayer { isPhone && current?.id == sheet.id ? sheet.toastInset : nil }
+                }
         }
         .alert("Dayfold", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("OK") { store.errorMessage = nil }
@@ -66,6 +67,16 @@ struct MobileRootView: View {
             case .quickAdd: "quickAdd"
             case .task(let task): "task:\(task.id)"
             case .assistant: "assistant"
+            }
+        }
+
+        /// The room below a message, clear of the assistant's text field. nil for a sheet that closes as
+        /// soon as something is done in it, as the message then shows on the page.
+        var toastInset: CGFloat? {
+            switch self {
+            case .task, .templates: 12
+            case .assistant: 74
+            default: nil
             }
         }
     }

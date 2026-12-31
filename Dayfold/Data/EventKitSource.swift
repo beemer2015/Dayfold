@@ -139,8 +139,16 @@ final class EventKitSource {
         }
     }
 
-    func save(_ task: PlannerTask) throws -> PlannerTask {
+    /// - Parameter before: For a tick that is taken back, what the reminder was like before it.
+    func save(_ task: PlannerTask, puttingBack before: BeforeTick? = nil) throws -> PlannerTask {
         let item = (store.calendarItem(withIdentifier: task.id) as? EKReminder) ?? EKReminder(eventStore: store)
+        if let before {
+            // First of all, so that what follows finds the date, alerts and repeat already right.
+            item.startDateComponents = before.start
+            item.dueDateComponents = before.due
+            item.alarms = before.alarms
+            item.recurrenceRules = before.rules
+        }
         item.title = task.title
         item.notes = task.notes.isEmpty ? nil : task.notes
         // A reminder only speaks up, here or on the phone, if it carries an alert: a due time alone is
@@ -182,6 +190,8 @@ final class EventKitSource {
         saved.subtasks = task.subtasks
         saved.estimate = task.estimate
         saved.place = task.place
+        // Ticked off, a repeating reminder is open again at once, for its next round.
+        if task.isDone, !saved.isDone { saved.startAfresh() }
         return saved
     }
 
@@ -288,6 +298,57 @@ final class EventKitSource {
     func delete(_ task: PlannerTask) throws {
         guard let item = store.calendarItem(withIdentifier: task.id) as? EKReminder else { return }
         try store.remove(item, commit: true)
+    }
+
+    // MARK: Taking back a tick
+
+    /// What a repeating reminder is like before it is ticked off, to put it back with.
+    ///
+    /// Ticked off, the reminder itself moves on to its next day and leaves a finished copy behind. A
+    /// `PlannerTask` does not hold all that changes on the way: the day it starts, how many times it
+    /// still has to come round, and its alerts, of which Reminders can lose or alter one.
+    struct BeforeTick {
+        fileprivate let start: DateComponents?
+        fileprivate let due: DateComponents?
+        fileprivate let alarms: [EKAlarm]?
+        fileprivate let rules: [EKRecurrenceRule]?
+    }
+
+    func beforeTick(of task: PlannerTask) -> BeforeTick? {
+        guard let item = store.calendarItem(withIdentifier: task.id) as? EKReminder else { return nil }
+        return BeforeTick(
+            start: item.startDateComponents,
+            due: item.dueDateComponents,
+            alarms: item.alarms?.compactMap { $0.copy() as? EKAlarm },
+            rules: item.recurrenceRules?.compactMap { $0.copy() as? EKRecurrenceRule }
+        )
+    }
+
+    /// How far from the tick a finished copy's own time may be. Reminders keeps whole seconds.
+    nonisolated private static let tickSpan: TimeInterval = 5
+
+    /// The finished copy that ticking `task` off at `time` left behind. Nothing links the two, so it is
+    /// known by its name, its list, the day it was due and the moment it was finished.
+    nonisolated static func finishedCopy(of task: PlannerTask, tickedAt time: Date, among others: [PlannerTask]) -> PlannerTask? {
+        func distance(_ other: PlannerTask) -> TimeInterval {
+            other.completedAt.map { abs($0.timeIntervalSince(time)) } ?? .infinity
+        }
+        return others
+            .filter {
+                $0.isDone && $0.id != task.id && $0.title == task.title && $0.folderID == task.folderID
+                    && $0.due == task.due && $0.hasTime == task.hasTime && distance($0) <= tickSpan
+            }
+            .min { distance($0) < distance($1) }
+    }
+
+    /// Deletes the finished copy that ticking `task` off at `time` left behind, if there is one.
+    func deleteFinishedCopy(of task: PlannerTask, tickedAt time: Date) async throws {
+        let finished = store.predicateForCompletedReminders(
+            withCompletionDateStarting: time.addingTimeInterval(-Self.tickSpan),
+            ending: time.addingTimeInterval(Self.tickSpan), calendars: nil
+        )
+        guard let copy = Self.finishedCopy(of: task, tickedAt: time, among: await fetch(finished)) else { return }
+        try delete(copy)
     }
 
     func createFolder(name: String, colorHex: String) throws -> Folder {

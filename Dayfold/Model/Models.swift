@@ -77,6 +77,12 @@ struct PlannerTask: Identifiable, Codable, Hashable {
         }
     }
 
+    /// For a repeating task that has come round again: nothing of the new round is done yet.
+    mutating func startAfresh() {
+        for index in subtasks.indices { subtasks[index].isDone = false }
+        place?.isStarted = false
+    }
+
     /// "At the time", "15 minutes before", "1 hour before", "1 day before".
     static func alertLabel(_ minutes: Int?) -> String {
         guard let minutes, minutes > 0 else { return "At the time" }

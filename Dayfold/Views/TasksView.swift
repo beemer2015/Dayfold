@@ -134,9 +134,11 @@ struct TaskDetailView: View {
                         isDone: draft.isDone, progress: draft.subtaskProgress,
                         color: store.folder(draft.folderID)?.color ?? .appAccent, size: 20
                     ) {
-                        // Through the store, so a repeating task comes round again.
+                        // Through the store, so a repeating task comes round again. That one moves on
+                        // to its next day, so it gets the message with Undo. For any other, a second
+                        // click on the circle does the same.
                         commit()
-                        store.toggleTask(draft.id, announce: false)
+                        store.toggleTask(draft.id, announce: draft.repeatRule != nil)
                     }
                     .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 4 }
                     TextField("Title", text: $draft.title, prompt: Text("Title"), axis: .vertical)

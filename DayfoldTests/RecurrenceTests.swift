@@ -336,12 +336,94 @@ final class RecurrenceTests: XCTestCase {
         XCTAssertEqual(next.due, Date().startOfDay.addingDays(7))
         XCTAssertEqual(next.repeatRule, .weekly)
         XCTAssertEqual(next.subtasks.map(\.isDone), [false])
+        XCTAssertEqual(store.toast?.message, "Completed “Water the plants” · next \(DayText.relative(Date().addingDays(7)))")
 
         // Undo puts back the one task, still repeating.
         store.undoLast()
         XCTAssertEqual(store.tasks.count, 1)
         XCTAssertEqual(store.task(task.id)?.isDone, false)
         XCTAssertEqual(store.task(task.id)?.repeatRule, .weekly)
+        XCTAssertEqual(store.task(task.id)?.subtasks.map(\.isDone), [true])
+    }
+
+    /// Dayfold keeps a reminder's steps itself, so a tick on the phone doesn't untick them. The day they
+    /// were kept for tells that the reminder has come round again since.
+    func testTickedStepsBelongToTheirRound() throws {
+        let day = try XCTUnwrap(Date(dayKey: "2026-12-29"))
+        var task = PlannerTask(title: "Water the plants", due: day.addingMinutes(17 * 60), hasTime: true, folderID: "home", repeatRule: .weekly)
+        task.subtasks = [Subtask(title: "Balcony", isDone: true)]
+        let kept = try XCTUnwrap(TaskMeta(task))
+        func hasComeRound(_ days: Int, _ rule: RepeatRule? = .weekly, minutes: Int = 0) -> Bool {
+            var later = task
+            later.due = day.addingDays(days).addingMinutes(minutes)
+            later.repeatRule = rule
+            return kept.isFromEarlierRound(than: later)
+        }
+        XCTAssertFalse(hasComeRound(0, minutes: 20 * 60), "another time on the same day")
+        XCTAssertEqual([-3, 1, 6].map { hasComeRound($0) }, [false, false, false], "only moved")
+        XCTAssertEqual([7, 8, 21].map { hasComeRound($0) }, [true, true, true])
+        XCTAssertTrue(hasComeRound(1, .daily))
+        XCTAssertTrue(hasComeRound(1, RepeatRule(unit: .week, interval: 1, weekdays: [3, 4])), "Tuesdays and Wednesdays")
+        XCTAssertFalse(hasComeRound(30, nil), "a task that does not repeat")
+        XCTAssertFalse(hasComeRound(30, .custom), "a repeat Dayfold can't work out")
+
+        // Finished for good, or without a date, there is no new round.
+        var last = task
+        last.due = day.addingDays(7)
+        last.isDone = true
+        XCTAssertFalse(kept.isFromEarlierRound(than: last))
+        var undated = task
+        undated.due = nil
+        XCTAssertFalse(kept.isFromEarlierRound(than: undated))
+
+        // What an older version kept doesn't say which round it is from.
+        let old = try JSONDecoder().decode(TaskMeta.self, from: Data(#"{"tags":["home"],"subtasks":[]}"#.utf8))
+        XCTAssertNil(old.dueDay)
+        var later = task
+        later.due = day.addingDays(7)
+        XCTAssertFalse(old.isFromEarlierRound(than: later))
+        XCTAssertEqual(try JSONDecoder().decode(TaskMeta.self, from: JSONEncoder().encode(kept)), kept)
+    }
+
+    func testDayNamesKeepTheirCapitalInASentence() {
+        let now = date(2026, 12, 29, 12)
+        XCTAssertEqual((-1...1).map { DayText.inSentence(now.addingDays($0), now: now) }, ["yesterday", "today", "tomorrow"])
+        for days in [2, 6, 7, 40] {
+            XCTAssertEqual(DayText.inSentence(now.addingDays(days), now: now), DayText.relative(now.addingDays(days), now: now))
+        }
+        XCTAssertEqual(["Tomorrow", "Fri, Jan 8"].map { DayText.inSentence($0) }, ["tomorrow", "Fri, Jan 8"])
+    }
+
+    /// Reminders leaves a finished copy each time a repeating one is ticked off. Undo deletes that copy,
+    /// so it must never take another for it.
+    func testTheFinishedCopyOfATickedReminderIsToldApart() {
+        let due = date(2026, 12, 29, 17), ticked = date(2026, 12, 29, 18)
+        func reminder(
+            _ id: String, _ title: String = "Water the plants", list: String = "home", due: Date, hasTime: Bool = true, finished: TimeInterval?
+        ) -> PlannerTask {
+            var task = PlannerTask(id: id, title: title, due: due, hasTime: hasTime, folderID: list)
+            task.isDone = finished != nil
+            task.completedAt = finished.map { ticked.addingTimeInterval($0) }
+            return task
+        }
+        let task = reminder("task", due: due, finished: nil)
+        let copy = reminder("copy", due: due, finished: 0.7)
+        let others = [
+            task,
+            reminder("the round before", due: due.addingDays(-7), finished: -2),
+            reminder("another list", list: "work", due: due, finished: 0.7),
+            reminder("another name", "Water the garden", due: due, finished: 0.7),
+            reminder("the same day without a time", due: due, hasTime: false, finished: 0.7),
+            reminder("finished earlier", due: due, finished: -60),
+            reminder("still open", due: due, finished: nil),
+        ]
+        func found(_ tasks: [PlannerTask]) -> String? {
+            EventKitSource.finishedCopy(of: task, tickedAt: ticked, among: tasks)?.id
+        }
+        XCTAssertEqual(found(others + [copy]), "copy")
+        XCTAssertNil(found(others))
+        XCTAssertEqual(found([reminder("its double", due: due, finished: -3), copy]), "copy", "the one finished closest to the tick")
+        XCTAssertNil(found([reminder("task", due: due, finished: 0)]), "never the task itself, when that was its last round")
     }
 
     func testQuickAddUnderstandsRepeats() {

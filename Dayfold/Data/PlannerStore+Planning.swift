@@ -88,7 +88,7 @@ extension PlannerStore {
         }
         guard !originals.isEmpty, let first = plan.placements.first else { return }
         let count = originals.count
-        let message = "Planned \(count == 1 ? "1 task" : "\(count) tasks") for \(DayText.relative(first.start).lowercased())"
+        let message = "Planned \(count == 1 ? "1 task" : "\(count) tasks") for \(DayText.inSentence(first.start))"
         announce(message, symbol: "wand.and.stars") { [weak self] in
             originals.forEach { self?.saveTask($0) }
         }

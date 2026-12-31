@@ -68,6 +68,8 @@ struct TemplatesSheet: View {
     @State private var name = ""
     @State private var outline = ""
     @State private var loadedID: UUID?
+    /// The template on screen that was deleted last, to show it again if Undo brings it back.
+    @State private var deletedID: UUID?
     @State private var folderID = ""
     @State private var due = Due.none
     @FocusState private var nameFocused: Bool
@@ -88,11 +90,15 @@ struct TemplatesSheet: View {
                 list(selection: $app.selectedTemplateID)
                     .frame(width: 210)
                 Divider()
-                if let template = store.template(app.selectedTemplateID) {
-                    editor(template)
-                } else {
-                    empty
+                ZStack {
+                    if let template = store.template(app.selectedTemplateID) {
+                        editor(template)
+                    } else {
+                        empty
+                    }
                 }
+                // Clear of the buttons below the editor, and gone as soon as the sheet closes.
+                .overlay(alignment: .bottom) { ToastLayer { app.showTemplates ? 58 : nil } }
             }
         }
         .frame(width: 700, height: 480)
@@ -103,6 +109,15 @@ struct TemplatesSheet: View {
             load()
         }
         .onChange(of: app.selectedTemplateID) { load() }
+        .onChange(of: store.templates.map(\.id)) { _, ids in
+            if let id = deletedID, ids.contains(id) {
+                app.selectedTemplateID = id
+                deletedID = nil
+            } else if store.template(app.selectedTemplateID) == nil {
+                // Undo took back the one just saved from a task or a folder.
+                app.selectedTemplateID = ids.last
+            }
+        }
     }
 
     // MARK: List
@@ -273,6 +288,7 @@ struct TemplatesSheet: View {
 
     private func delete(_ id: UUID) {
         let index = store.templates.firstIndex { $0.id == id } ?? 0
+        deletedID = app.selectedTemplateID == id ? id : nil
         store.deleteTemplate(id)
         if app.selectedTemplateID == id || store.template(app.selectedTemplateID) == nil {
             app.selectedTemplateID = store.templates.indices.contains(index) ? store.templates[index].id : store.templates.last?.id

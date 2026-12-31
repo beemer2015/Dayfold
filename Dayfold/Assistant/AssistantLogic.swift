@@ -692,14 +692,9 @@ enum ProposalApplier {
                 } else { result.skipped += 1 }
 
             case .completeTask(let id, _):
-                guard let task = store.task(id), !task.isDone else { result.skipped += 1; continue }
-                store.toggleTask(id, announce: false)
-                if store.task(id)?.isDone == true {
-                    result.applied += 1
-                    undos.append { [weak store] in
-                        if store?.task(id)?.isDone == true { store?.toggleTask(id, announce: false) }
-                    }
-                } else { result.skipped += 1 }
+                guard let completion = store.completeTask(id) else { result.skipped += 1; continue }
+                result.applied += 1
+                undos.append(completion.undo)
             }
         }
         guard result.applied > 0 else {
